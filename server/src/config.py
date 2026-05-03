@@ -1,0 +1,7 @@
+from dotenv import load_dotenv
+import os
+
+load_dotenv(verbose=True)
+
+class Config:
+   DATABASE_URL = os.getenv("DATABASE_URL")
