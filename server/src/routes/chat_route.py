@@ -1,7 +1,7 @@
 import json
 from flask import Blueprint, request, Response
 from src.libs.response.response_types import SUCCESS
-from src.services.llms.mistral import MistralService
+from src.services.llms.deepseek import DeepSeekService
 
 chat_bp = Blueprint('chat', __name__)
 
@@ -15,7 +15,7 @@ def chat_health_route():
 @chat_bp.route('/', methods=['POST'])
 def structured_chat_handle_route():
     payload = request.get_json(silent= True)
-    llm = MistralService().get_writer_structure_model()
+    llm = DeepSeekService().get_writer_structure_model()
     response = llm.invoke(payload.get('message'))
 
     return {
@@ -35,7 +35,7 @@ def streaming_chat_handle_route():
     user_message = payload.get('message')
     def generate():
         try:
-            llm = MistralService().get_writer_streaming_model()
+            llm = DeepSeekService().get_writer_streaming_model()
 
             for chunk in llm.stream(user_message):
                 response_data = json.dumps({"content": chunk.content})
