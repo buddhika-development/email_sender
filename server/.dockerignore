@@ -1,0 +1,12 @@
+# Secrets must never go into the image
+.env
+.env.*
+
+# Local environment and caches
+.venv
+**/__pycache__
+**/*.pyc
+
+# Editor and git files
+.idea
+.git
