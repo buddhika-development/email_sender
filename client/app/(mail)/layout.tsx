@@ -1,0 +1,116 @@
+"use client";
+
+import { useParams, usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+
+import { ThreadList } from "@/components/thread-list";
+import { TopBar } from "@/components/top-bar";
+import { Alert, EmptyState, secondaryButton } from "@/components/ui";
+import { getCurrentUser, logout, type User } from "@/lib/api";
+import { MailContext } from "@/lib/mail-context";
+
+/**
+ * Shared by all mail pages: the sign-in check, the top bar and the inbox list.
+ * Wide screens show the list beside the open conversation, phones show one of them.
+ */
+export default function MailLayout({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const { threadId } = useParams<{ threadId?: string }>();
+  const [user, setUser] = useState<User | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [reloads, setReloads] = useState(0);
+
+  // coming back to the inbox looks for new mail
+  const [lastPath, setLastPath] = useState(pathname);
+  if (pathname !== lastPath) {
+    setLastPath(pathname);
+    if (pathname === "/inbox") setReloads((count) => count + 1);
+  }
+
+  const refreshInbox = useCallback(() => setReloads((count) => count + 1), []);
+
+  useEffect(() => {
+    getCurrentUser()
+      .then((current) => (current ? setUser(current) : router.replace("/login")))
+      .catch(() => setError("Could not reach the server."));
+  }, [router]);
+
+  async function signOut() {
+    try {
+      await logout();
+      router.replace("/login");
+    } catch {
+      setError("Sign out failed. Please try again.");
+    }
+  }
+
+  // mail is only requested once we know somebody is signed in
+  if (!user) {
+    return (
+      <main className="flex flex-1 items-center justify-center">
+        {error ? (
+          <EmptyState
+            icon="alert"
+            danger
+            title="Something went wrong"
+            action={
+              <button type="button" onClick={() => location.reload()} className={secondaryButton}>
+                Try again
+              </button>
+            }
+          >
+            {error}
+          </EmptyState>
+        ) : (
+          <p role="status" className="text-sm text-muted">
+            Loading…
+          </p>
+        )}
+      </main>
+    );
+  }
+
+  return (
+    <MailContext.Provider value={{ user, refreshInbox }}>
+      <div className="flex h-dvh flex-col">
+        <TopBar
+          user={user}
+          query={query}
+          onSearch={setQuery}
+          onSignOut={signOut}
+          className={threadId ? "max-md:hidden" : ""}
+        />
+        {error && (
+          <div className="px-4 py-2">
+            <Alert>{error}</Alert>
+          </div>
+        )}
+        <div className="flex min-h-0 flex-1">
+          <nav
+            aria-label="Conversations"
+            className={`w-full flex-col overflow-y-auto bg-surface md:flex md:w-80 md:shrink-0 md:border-r md:border-line lg:w-95 ${
+              threadId ? "hidden" : "flex"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3.5">
+              <h2 className="text-xl font-semibold">{query ? "Search results" : "Inbox"}</h2>
+              <span className="text-xs text-muted">Newest first</span>
+            </div>
+            <ThreadList
+              key={query}
+              query={query}
+              reloads={reloads}
+              onReload={refreshInbox}
+              onClearSearch={() => setQuery("")}
+            />
+          </nav>
+          <main className={`min-w-0 flex-1 flex-col md:flex ${threadId ? "flex" : "hidden"}`}>
+            {children}
+          </main>
+        </div>
+      </div>
+    </MailContext.Provider>
+  );
+}
