@@ -7,16 +7,19 @@ import { ThreadList } from "@/components/thread-list";
 import { TopBar } from "@/components/top-bar";
 import { Alert, EmptyState, secondaryButton } from "@/components/ui";
 import { getCurrentUser, logout, type User } from "@/lib/api";
-import { MailContext } from "@/lib/mail-context";
+import { MailContext, type SavedReply } from "@/lib/mail-context";
 
 /**
  * Shared by all mail pages: the sign-in check, the top bar and the inbox list.
  * Wide screens show the list beside the open conversation, phones show one of them.
+ * The settings page uses the whole width.
  */
 export default function MailLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const { threadId } = useParams<{ threadId?: string }>();
+  const settings = pathname === "/settings";
+  const [drafts] = useState(() => new Map<string, SavedReply>());
   const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -73,12 +76,16 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
   }
 
   return (
-    <MailContext.Provider value={{ user, refreshInbox }}>
+    <MailContext.Provider value={{ user, refreshInbox, drafts }}>
       <div className="flex h-dvh flex-col">
         <TopBar
           user={user}
           query={query}
-          onSearch={setQuery}
+          onSearch={(next) => {
+            setQuery(next);
+            // results are shown in the inbox list
+            if (settings && next) router.push("/inbox");
+          }}
           onSignOut={signOut}
           className={threadId ? "max-md:hidden" : ""}
         />
@@ -90,8 +97,9 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
         <div className="flex min-h-0 flex-1">
           <nav
             aria-label="Conversations"
-            className={`w-full flex-col overflow-y-auto bg-surface md:flex md:w-80 md:shrink-0 md:border-r md:border-line lg:w-95 ${
-              threadId ? "hidden" : "flex"
+            // hidden, not removed, on the settings page, so the list is not loaded again
+            className={`w-full flex-col overflow-y-auto bg-surface md:w-80 md:shrink-0 md:border-r md:border-line lg:w-95 ${
+              settings ? "hidden" : threadId ? "hidden md:flex" : "flex"
             }`}
           >
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3.5">
@@ -106,7 +114,7 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
               onClearSearch={() => setQuery("")}
             />
           </nav>
-          <main className={`min-w-0 flex-1 flex-col md:flex ${threadId ? "flex" : "hidden"}`}>
+          <main className={`min-w-0 flex-1 flex-col md:flex ${threadId || settings ? "flex" : "hidden"}`}>
             {children}
           </main>
         </div>

@@ -118,7 +118,8 @@ export async function sendReply(threadId: string, messageId: string, body: strin
 /** Asks the AI for a reply and calls `onText` with each new piece as it arrives. */
 export async function streamDraft(
   threadId: string,
-  params: { message_id: string; instructions: string; tone: Tone; draft: string },
+  // `provider` is the service the user was told about, so the draft goes to that one only
+  params: { message_id: string; instructions: string; tone: Tone; draft: string; provider: string },
   onText: (piece: string) => void,
   signal: AbortSignal,
 ): Promise<void> {
@@ -149,4 +150,25 @@ export async function streamDraft(
     }
   }
   throw new ApiError("The reply was cut off. Try again.", 502);
+}
+
+export type AiProvider = { id: string; label: string };
+
+export type AiSettings = {
+  /** the services the server has set up */
+  providers: AiProvider[];
+  /** the one in use; not in the list above if it is no longer set up */
+  selected: string;
+};
+
+export function getAiSettings(): Promise<AiSettings> {
+  return requestOnce<AiSettings>("/api/ai/providers");
+}
+
+export function saveAiProvider(provider: string): Promise<AiSettings> {
+  return request<AiSettings>("/api/ai/preference", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ provider }),
+  });
 }

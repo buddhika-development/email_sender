@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -8,6 +9,8 @@ import { SendDialog } from "@/components/send-dialog";
 import { Alert, ghostButton, primaryButton, secondaryButton } from "@/components/ui";
 import { ApiError, sendReply, streamDraft, type Message, type Tone } from "@/lib/api";
 import { senderName } from "@/lib/format";
+import { useMail } from "@/lib/mail-context";
+import { useAiSettings } from "@/lib/use-ai-settings";
 
 export type Mode = "manual" | "ai";
 
@@ -44,9 +47,11 @@ export function ReplyComposer({
   onSent: () => void;
 }) {
   const router = useRouter();
-  const [draft, setDraft] = useState("");
-  const [instructions, setInstructions] = useState("");
-  const [tone, setTone] = useState<Tone>("professional");
+  const { drafts } = useMail();
+  const [saved] = useState(() => drafts.get(threadId));
+  const [draft, setDraft] = useState(saved?.draft ?? "");
+  const [instructions, setInstructions] = useState(saved?.instructions ?? "");
+  const [tone, setTone] = useState<Tone>(saved?.tone ?? "professional");
   const [previousDraft, setPreviousDraft] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [sending, setSending] = useState(false);
@@ -59,8 +64,14 @@ export function ReplyComposer({
   useEffect(() => () => abort.current?.abort(), []);
 
   const ai = mode === "ai";
+  const { settings, provider, failed, reload } = useAiSettings(ai);
   const confirming = confirmingId === message.id;
   const busy = generating || sending;
+
+  // kept so that visiting Settings does not lose the reply
+  useEffect(() => {
+    drafts.set(threadId, { draft, instructions, tone, mode });
+  }, [drafts, threadId, draft, instructions, tone, mode]);
 
   function showError(cause: unknown, fallback: string) {
     if (cause instanceof ApiError && cause.status === 401) router.replace("/login");
@@ -68,6 +79,7 @@ export function ReplyComposer({
   }
 
   async function generate() {
+    if (!provider) return;
     const before = draft;
     const controller = new AbortController();
     abort.current = controller;
@@ -80,7 +92,7 @@ export function ReplyComposer({
     try {
       await streamDraft(
         threadId,
-        { message_id: message.id, instructions, tone, draft: before },
+        { message_id: message.id, instructions, tone, draft: before, provider: provider.id },
         (piece) => {
           written += piece;
           setDraft(written);
@@ -89,7 +101,11 @@ export function ReplyComposer({
       );
       setInstructions("");
     } catch (cause) {
-      if (!controller.signal.aborted) showError(cause, "Could not write the reply.");
+      if (!controller.signal.aborted) {
+        showError(cause, "Could not write the reply.");
+        // the service may have stopped being available
+        reload();
+      }
     } finally {
       // the old text can be brought back if the new text replaced it
       if (written) setPreviousDraft(before);
@@ -197,7 +213,7 @@ export function ReplyComposer({
                 <button
                   type="button"
                   onClick={generate}
-                  disabled={sending || !instructions.trim()}
+                  disabled={sending || !provider || !instructions.trim()}
                   className={primaryButton}
                 >
                   <Icon name="sparkles" />
@@ -226,6 +242,28 @@ export function ReplyComposer({
                 </button>
               ))}
             </div>
+            {settings && !provider && (
+              <>
+                <Alert>
+                  {settings.providers.length
+                    ? "The AI service you chose is not available. Choose another one in Settings."
+                    : "AI writing is not set up on the server."}
+                </Alert>
+                {settings.providers.length > 0 && (
+                  <Link href="/settings" className={`${secondaryButton} self-start hover:bg-subtle`}>
+                    Open Settings
+                  </Link>
+                )}
+              </>
+            )}
+            {!settings && failed && (
+              <>
+                <Alert>Could not load the AI services.</Alert>
+                <button type="button" onClick={reload} className={`${secondaryButton} self-start`}>
+                  Try again
+                </button>
+              </>
+            )}
           </div>
         )}
 
@@ -295,11 +333,20 @@ export function ReplyComposer({
         </div>
       </div>
 
-      {ai && (
+      {ai && (provider || (settings && settings.providers.length > 0)) && (
         <p className="flex shrink-0 items-start gap-1.5 text-xs text-muted max-md:px-4 max-md:pb-3">
           <Icon name="shield" className="mt-0.5 size-3.5" />
-          This conversation is sent to DeepSeek to write the draft. Nothing is sent by email until you
-          confirm it.
+          {provider ? (
+            <span>
+              This conversation is sent to {provider.label} to write the draft. Nothing is sent by email
+              until you confirm it.{" "}
+              <Link href="/settings" className="text-accent underline">
+                Change in Settings
+              </Link>
+            </span>
+          ) : (
+            <span>Nothing is sent to an AI service until you choose one.</span>
+          )}
         </p>
       )}
 
