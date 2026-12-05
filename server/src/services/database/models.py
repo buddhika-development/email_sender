@@ -21,6 +21,8 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320))
     name: Mapped[str | None] = mapped_column(String(255))
     picture: Mapped[str | None] = mapped_column(Text)
+    # the AI service the user chose; empty until they choose one
+    ai_provider: Mapped[str | None] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     google_account: Mapped["GoogleAccount | None"] = relationship(

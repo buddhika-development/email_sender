@@ -6,7 +6,6 @@ from flask import Blueprint, Response, request
 from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
 
-from src.config import config
 from src.extension import db_session
 from src.libs.mobile_auth import current_user_id
 from src.libs.response.response_types import SUCCESS
@@ -133,15 +132,25 @@ def draft_reply_route(thread_id: str):
         return _error("Say what the reply should contain (up to 2000 characters).", 400)
     if current_draft is None or tone not in reply_writer.TONES:
         return _error("The draft or tone is not valid.", 400)
-    provider = registry.get_provider(config.DEFAULT_LLM_PROVIDER)
-    if provider is None:
-        return _error("The AI model is not set up on the server.", 503)
+
+    user = db_session.get(User, current_user_id())
+    # the app may name the service it told the user about; otherwise the saved choice applies
+    requested = payload.get('provider')
+    if requested is not None:
+        provider = registry.get_provider(requested) if isinstance(requested, str) else None
+        if provider is None:
+            return _error("This AI service is not available.", 400)
+    else:
+        provider = registry.get_provider(registry.selected_id(user.ai_provider))
+        if provider is None:
+            if user.ai_provider:
+                return _error("The AI service you chose is not available. Choose another one.", 503)
+            return _error("The AI model is not set up on the server.", 503)
 
     # everything needing the database or Gmail happens before the stream starts
     thread = gmail.get_thread(service, thread_id)
     if all(message["id"] != message_id for message in thread["messages"]):
         return _error("This email was not found.", 404)
-    user = db_session.get(User, current_user_id())
     prompt = reply_writer.build_prompt(
         thread, message_id, instructions, tone, current_draft, user.name or user.email
     )
