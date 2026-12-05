@@ -1,9 +1,10 @@
 """The AI providers the app knows. To add one, write its class and list it here."""
 from src.services.llms.base import LLMProvider
 from src.services.llms.providers.deepseek_provider import DeepSeekProvider
+from src.services.llms.providers.openai_provider import OpenAIProvider
 
 PROVIDERS: dict[str, LLMProvider] = {
-    provider.id: provider for provider in (DeepSeekProvider(),)
+    provider.id: provider for provider in (DeepSeekProvider(), OpenAIProvider())
 }
 
 

@@ -6,6 +6,7 @@ from flask import Blueprint, Response, request
 from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
 
+from src.config import config
 from src.extension import db_session
 from src.libs.mobile_auth import current_user_id
 from src.libs.response.response_types import SUCCESS
@@ -132,7 +133,7 @@ def draft_reply_route(thread_id: str):
         return _error("Say what the reply should contain (up to 2000 characters).", 400)
     if current_draft is None or tone not in reply_writer.TONES:
         return _error("The draft or tone is not valid.", 400)
-    provider = registry.get_provider("deepseek")
+    provider = registry.get_provider(config.DEFAULT_LLM_PROVIDER)
     if provider is None:
         return _error("The AI model is not set up on the server.", 503)
 
