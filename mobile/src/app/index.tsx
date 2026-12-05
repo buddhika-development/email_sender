@@ -1,15 +1,17 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, FlatList, Keyboard, Pressable, RefreshControl, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AccountSheet } from '@/components/account-sheet';
 import { Icon } from '@/components/icon';
+import { SortingNotice } from '@/components/sorting-notice';
 import { ThreadRow, ThreadSkeleton } from '@/components/thread-row';
 import { Alert, AppText, Avatar, Button, EmptyState } from '@/components/ui';
 import { fonts, useTheme } from '@/constants/theme';
 import { useAuth } from '@/lib/auth-context';
 import { initials } from '@/lib/format';
+import { useSorting } from '@/lib/sorting';
 import { useThreads } from '@/lib/use-threads';
 
 export default function InboxScreen() {
@@ -20,8 +22,15 @@ export default function InboxScreen() {
   const [searching, setSearching] = useState(false);
   const [account, setAccount] = useState(false);
   const search = useRef<ComponentRef<typeof TextInput>>(null);
-  const { threads, nextPage, loading, refreshing, loadingMore, error, load, refresh, retry, loadMore } =
+  const { threads, sortingEnabled, nextPage, loading, refreshing, loadingMore, error, load, refresh, retry, loadMore } =
     useThreads(query);
+  const sorting = useSorting();
+  const { observe, attempt } = sorting;
+
+  // only the inbox is sorted; search results just show the labels they already have
+  useEffect(() => {
+    if (sortingEnabled !== null) observe(threads, sortingEnabled, !query);
+  }, [threads, sortingEnabled, query, attempt, observe]);
 
   // also runs when coming back from a conversation, which looks for new mail
   useFocusEffect(
@@ -112,12 +121,25 @@ export default function InboxScreen() {
         </View>
       </View>
 
+      {!query && <SortingNotice progress={sorting.progress} error={sorting.error} onRetry={sorting.retry} />}
+
       <FlatList
         data={threads}
         keyExtractor={(thread) => thread.id}
-        renderItem={({ item }) => (
-          <ThreadRow thread={item} onPress={() => router.push({ pathname: '/thread/[id]', params: { id: item.id } })} />
-        )}
+        renderItem={({ item }) => {
+          const arrived = sorting.labels.get(item.id);
+          // a label for an older message no longer counts
+          const known = arrived?.last_message_id === item.last_message_id ? arrived : item.label;
+          const label = sorting.enabled ? known : null;
+          return (
+            <ThreadRow
+              thread={item}
+              label={label}
+              waiting={!label && !query && sorting.pending.has(item.id)}
+              onPress={() => router.push({ pathname: '/thread/[id]', params: { id: item.id } })}
+            />
+          );
+        }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         contentContainerStyle={styles.list}

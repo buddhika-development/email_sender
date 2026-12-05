@@ -1,17 +1,19 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { Alert, AppText, Button, IconButton } from '@/components/ui';
 import { useTheme } from '@/constants/theme';
-import { saveAiProvider, type AiProvider } from '@/lib/api';
+import { saveAiProvider, saveSorting, type AiProvider } from '@/lib/api';
+import { useSorting } from '@/lib/sorting';
 import { useAiSettings } from '@/lib/use-ai-settings';
 
 export default function SettingsScreen() {
   const theme = useTheme();
   const router = useRouter();
+  const ai = useAiSettings();
 
   return (
     <SafeAreaView style={[styles.flex, { backgroundColor: theme.surface }]}>
@@ -26,16 +28,19 @@ export default function SettingsScreen() {
         </AppText>
       </View>
       <ScrollView style={{ backgroundColor: theme.bg }} contentContainerStyle={styles.body}>
-        <AiWriting />
+        <AiWriting ai={ai} />
+        <InboxSorting ai={ai} />
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-/** The choice of AI service. It is saved at once and used for every draft. */
-function AiWriting() {
+type Ai = ReturnType<typeof useAiSettings>;
+
+/** The choice of AI service. It is saved at once and used for drafts and sorting. */
+function AiWriting({ ai }: { ai: Ai }) {
   const theme = useTheme();
-  const { settings, provider, failed, reload, replace } = useAiSettings();
+  const { settings, provider, failed, reload, replace } = ai;
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +75,7 @@ function AiWriting() {
         AI writing
       </AppText>
       <AppText variant="footnote" color={theme.muted}>
-        Choose the service that writes your drafts. It is used for every draft, on web and mobile.
+        Choose the AI service for your drafts and inbox sorting. It is used on web and mobile.
       </AppText>
 
       {!settings && failed && (
@@ -122,9 +127,76 @@ function AiWriting() {
       {error && <Alert>{error}</Alert>}
 
       <AppText variant="footnote" color={theme.muted}>
-        A conversation is sent to this service only when you ask for a draft.
+        {settings?.sorting_enabled
+          ? 'Used for your drafts, and to sort your inbox while sorting is on.'
+          : 'A conversation is sent to this service only when you ask for a draft.'}
       </AppText>
     </>
+  );
+}
+
+/** Turning this on lets the app send email text to the AI service without being asked each time. */
+function InboxSorting({ ai }: { ai: Ai }) {
+  const theme = useTheme();
+  const { turnOff } = useSorting();
+  const { settings, provider, reload, replace } = ai;
+  // the value being saved, which the switch shows meanwhile
+  const [saving, setSaving] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // the part above says when the settings cannot be loaded
+  if (!settings) return null;
+
+  const on = settings.sorting_enabled;
+  // it can always be turned off, but only turned on with a service that works
+  const unavailable = !on && !provider;
+  const receives = on
+    ? `On. ${provider?.label ?? 'The AI service'} receives`
+    : `Off. If you turn this on, ${provider?.label ?? 'the AI service'} receives`;
+
+  async function change(next: boolean) {
+    setSaving(next);
+    setError(null);
+    try {
+      const saved = await saveSorting(next);
+      replace(saved);
+      // the inbox learns of "on" when it is shown again
+      if (!saved.sorting_enabled) turnOff();
+    } catch {
+      setError(`Could not save. Sorting is still ${on ? 'on' : 'off'}.`);
+      void reload();
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  return (
+    <View style={styles.section}>
+      <AppText variant="bodyStrong" accessibilityRole="header">
+        Inbox sorting
+      </AppText>
+      <View style={[styles.option, { backgroundColor: theme.surface, borderColor: theme.borderStrong }]}>
+        <AppText style={styles.flex}>Sort my inbox with AI</AppText>
+        <Switch
+          accessibilityLabel="Sort my inbox with AI"
+          value={saving ?? on}
+          onValueChange={change}
+          disabled={saving !== null || unavailable}
+          trackColor={{ false: theme.borderStrong, true: theme.primary }}
+          thumbColor={theme.onPrimary}
+          ios_backgroundColor={theme.borderStrong}
+        />
+      </View>
+      {unavailable && <Alert>Choose an available AI service first.</Alert>}
+      {error && <Alert>{error}</Alert>}
+      <AppText variant="footnote" color={theme.muted}>
+        Gives each conversation a category, marks the important ones, and lists the key points of important and business
+        conversations you open.
+      </AppText>
+      <AppText variant="footnote" color={theme.muted}>
+        {`${receives} the sender, subject and first part of each email as your inbox loads, and the latest messages of important and business conversations you open.`}
+      </AppText>
+    </View>
   );
 }
 
@@ -134,5 +206,6 @@ const styles = StyleSheet.create({
   nav: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 52, paddingLeft: 6, paddingRight: 16, borderBottomWidth: 1 },
   body: { padding: 16, paddingTop: 20, gap: 12 },
   options: { gap: 8 },
+  section: { gap: 10, paddingTop: 16 },
   option: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, borderWidth: 1, borderRadius: 10, paddingHorizontal: 16 },
 });

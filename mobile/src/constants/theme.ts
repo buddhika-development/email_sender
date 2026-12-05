@@ -19,6 +19,8 @@ const light = {
   successSoft: '#ecfdf3',
   danger: '#b42318',
   dangerSoft: '#fef3f2',
+  warning: '#92400e',
+  warningSoft: '#fef3c7',
 };
 
 export type Theme = typeof light;
@@ -41,6 +43,8 @@ const dark: Theme = {
   successSoft: '#0f2a1e',
   danger: '#f99189',
   dangerSoft: '#321719',
+  warning: '#fbbf24',
+  warningSoft: '#3a2e12',
 };
 
 export const fonts = {

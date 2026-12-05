@@ -10,6 +10,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { EmptyState } from '@/components/ui';
 import { useTheme } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
+import { SortingProvider } from '@/lib/sorting';
 
 void SplashScreen.preventAutoHideAsync();
 // closes the sign-in popup when the app runs in a web browser
@@ -19,7 +20,9 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
-        <Screens />
+        <SortingProvider>
+          <Screens />
+        </SortingProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );

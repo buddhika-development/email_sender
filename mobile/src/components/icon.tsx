@@ -57,6 +57,7 @@ const PATHS = {
     </>
   ),
   x: <Path d="M18 6 6 18M6 6l12 12" />,
+  chevron: <Path d="m6 9 6 6 6-6" />,
   logout: (
     <>
       <Path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />

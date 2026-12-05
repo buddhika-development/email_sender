@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { KeyInfoPanel } from '@/components/key-info';
 import { ClosedMessage, OpenMessage } from '@/components/message-card';
 import { ReplyComposer, type Mode } from '@/components/reply-composer';
 import { Alert, AppText, Button, EmptyState, IconButton } from '@/components/ui';
@@ -117,6 +118,7 @@ function Conversation({ threadId }: { threadId: string }) {
                 {sent && <Alert kind="success">Reply sent.</Alert>}
               </View>
             )}
+            <KeyInfoPanel threadId={thread.id} lastMessageId={target?.id ?? ''} />
             <ClosedMessages messages={messages.slice(0, openIndex)} userEmail={user.email} onOpen={setChosen} />
             <OpenMessage key={open.id} message={open} userEmail={user.email} />
             <ClosedMessages messages={messages.slice(openIndex + 1)} userEmail={user.email} onOpen={setChosen} />

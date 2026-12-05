@@ -1,11 +1,23 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { LabelChips } from '@/components/label-chips';
 import { AppText, Avatar } from '@/components/ui';
 import { fonts, useTheme } from '@/constants/theme';
-import type { ThreadSummary } from '@/lib/api';
+import type { Label, ThreadSummary } from '@/lib/api';
 import { initials, senderName, shortDate } from '@/lib/format';
 
-export function ThreadRow({ thread, onPress }: { thread: ThreadSummary; onPress: () => void }) {
+export function ThreadRow({
+  thread,
+  label,
+  waiting,
+  onPress,
+}: {
+  thread: ThreadSummary;
+  label: Label | null;
+  /** the AI is about to say what this conversation is */
+  waiting: boolean;
+  onPress: () => void;
+}) {
   const theme = useTheme();
   const name = senderName(thread.from) + (thread.message_count > 1 ? ` (${thread.message_count})` : '');
   const strong = thread.unread ? { fontFamily: fonts.semibold } : { fontFamily: fonts.medium };
@@ -36,6 +48,7 @@ export function ThreadRow({ thread, onPress }: { thread: ThreadSummary; onPress:
         <AppText variant="footnote" numberOfLines={1} color={theme.muted}>
           {thread.snippet}
         </AppText>
+        {(label || waiting) && <LabelChips label={label} />}
       </View>
     </Pressable>
   );

@@ -8,6 +8,11 @@ export type User = {
   picture: string | null;
 };
 
+export type Category = 'business' | 'marketing' | 'personal' | 'professional' | 'other';
+
+/** What the AI said about a conversation. */
+export type Label = { category: Category; is_important: boolean };
+
 export type ThreadSummary = {
   id: string;
   subject: string;
@@ -16,11 +21,15 @@ export type ThreadSummary = {
   date: number;
   unread: boolean;
   message_count: number;
+  last_message_id: string;
+  /** null until the conversation is sorted, or while sorting is off */
+  label: Label | null;
 };
 
 export type ThreadPage = {
   threads: ThreadSummary[];
   next_page_token: string | null;
+  sorting_enabled: boolean;
 };
 
 export type Message = {
@@ -80,9 +89,9 @@ function failure(body: { message?: string } | null, status: number): ApiError {
 }
 
 /** Calls Flask and returns the first item of its `data` list. */
-async function request<T>(path: string, payload?: unknown, method?: 'PUT'): Promise<T> {
+async function request<T>(path: string, payload?: unknown, method?: 'PUT', timeout = TIMEOUT): Promise<T> {
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), TIMEOUT);
+  const timer = setTimeout(() => abort.abort(), timeout);
   let response: Response;
   let body: { message?: string; data?: unknown[] } | null;
   try {
@@ -132,12 +141,16 @@ export type AiSettings = {
   providers: AiProvider[];
   /** the one in use; not in the list above if it is no longer set up */
   selected: string;
+  /** whether the inbox may be sorted, which sends email text to the service */
+  sorting_enabled: boolean;
 };
 
 export const getAiSettings = () => request<AiSettings>('/api/ai/providers');
 
 export const saveAiProvider = (provider: string) =>
   request<AiSettings>('/api/ai/preference', { provider }, 'PUT');
+
+export const saveSorting = (enabled: boolean) => request<AiSettings>('/api/ai/sorting', { enabled }, 'PUT');
 
 /** Asks the AI for a reply and calls `onText` with each new piece as it arrives. */
 export async function streamDraft(
@@ -147,11 +160,55 @@ export async function streamDraft(
   onText: (piece: string) => void,
   signal: AbortSignal,
 ): Promise<void> {
+  await streamEvents<{ content?: string }>(
+    `/api/gmail/threads/${encodeURIComponent(threadId)}/draft`,
+    params,
+    (message) => message.content && onText(message.content),
+    'The reply was cut off. Try again.',
+    signal,
+  );
+}
+
+/** Sorts up to 20 conversations and calls `onLabel` as soon as each one is known. */
+export async function streamLabels(
+  threadIds: string[],
+  onLabel: (label: Label & { thread_id: string }) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  await streamEvents<{ label?: Label & { thread_id: string } }>(
+    '/api/gmail/threads/labels',
+    { thread_ids: threadIds },
+    (message) => message.label && onLabel(message.label),
+    'The connection was cut off.',
+    signal,
+  );
+}
+
+export type KeyFact = { text: string; quote: string };
+
+export type KeyInfoSection = 'warnings' | 'actions' | 'dates' | 'money' | 'questions' | 'changes' | 'statements';
+
+export type KeyInfo =
+  | { status: 'not_sorted' | 'not_needed' }
+  | { status: 'ready'; key_info: { summary: string } & Record<KeyInfoSection, KeyFact[]>; attachments: string[] };
+
+// the AI can take much longer than other requests
+export const getKeyInfo = (threadId: string) =>
+  request<KeyInfo>(`/api/gmail/threads/${encodeURIComponent(threadId)}/key-info`, {}, undefined, 120_000);
+
+/** Posts `payload` and reads the server-sent events of the answer until "[DONE]". */
+async function streamEvents<T>(
+  path: string,
+  payload: unknown,
+  onEvent: (event: T) => void,
+  cutOff: string,
+  signal: AbortSignal,
+): Promise<void> {
   // React Native's own fetch only gives the answer once it is complete; this one streams
-  const response = await streamingFetch(`${API_URL}/api/gmail/threads/${encodeURIComponent(threadId)}/draft`, {
+  const response = await streamingFetch(`${API_URL}${path}`, {
     method: 'POST',
     headers: headers(true),
-    body: JSON.stringify(params),
+    body: JSON.stringify(payload),
     credentials: 'omit',
     signal,
   });
@@ -173,10 +230,10 @@ export async function streamDraft(
     for (const event of events) {
       const data = event.replace(/^data: /, '');
       if (data === '[DONE]') return;
-      const message: { content?: string; error?: string } = JSON.parse(data);
+      const message: T & { error?: string } = JSON.parse(data);
       if (message.error) throw new ApiError(message.error, 502);
-      if (message.content) onText(message.content);
+      onEvent(message);
     }
   }
-  throw new ApiError('The reply was cut off. Try again.', 502);
+  throw new ApiError(cutOff, 502);
 }
