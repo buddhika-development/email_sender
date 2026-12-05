@@ -9,8 +9,8 @@ Google sign-in happens in the phone's browser, which cannot reach `localhost` on
 computer. The server therefore needs a public HTTPS address, for example from a tunnel.
 
 > A tunnel puts your server on the internet. Run it with `docker compose up` (not
-> `python main.py`, which starts Flask's debugger), and note that `/api/chat` has no
-> sign-in check. Close the tunnel when you are not testing.
+> `python main.py`, which starts Flask's debugger). Close the tunnel when you are not
+> testing.
 
 1. Start the server in `server/`:
 

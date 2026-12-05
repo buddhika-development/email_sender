@@ -25,12 +25,10 @@ def create_app():
     logger.info("Flask application is ready to serve traffic.")
 
     from src.routes.health.helth import health_bp
-    from src.routes.chat_route import chat_bp
     from src.routes.auth_route import auth_bp
     from src.routes.gmail_route import gmail_bp
 
     app.register_blueprint(health_bp, url_prefix='/api/health')
-    app.register_blueprint(chat_bp, url_prefix='/api/chat')
     app.register_blueprint(auth_bp, url_prefix='/api/auth')
     app.register_blueprint(gmail_bp, url_prefix='/api/gmail')
 
