@@ -3,12 +3,13 @@ import logging
 import re
 
 import openai
-from flask import Blueprint, Response, request, session
+from flask import Blueprint, Response, request
 from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
 
 from src.config import config
 from src.extension import db_session
+from src.libs.mobile_auth import current_user_id
 from src.libs.response.response_types import SUCCESS
 from src.services.database.models import User
 from src.services.google import gmail
@@ -29,7 +30,7 @@ def _error(message: str, status: int):
 
 def _gmail_service():
     """The Gmail client of the signed-in user."""
-    user_id = session.get('user_id')
+    user_id = current_user_id()
     user = db_session.get(User, user_id) if user_id else None
     if user is None or user.google_account is None:
         raise ReauthRequired("Not signed in.")
@@ -75,7 +76,7 @@ def list_threads_route():
     service = _gmail_service()
     data = gmail.list_inbox(
         service,
-        user_id=session['user_id'],
+        user_id=current_user_id(),
         page_token=request.args.get('pageToken') or None,
         query=request.args.get('q') or None,
     )
@@ -131,7 +132,7 @@ def draft_reply_route(thread_id: str):
     thread = gmail.get_thread(service, thread_id)
     if all(message["id"] != message_id for message in thread["messages"]):
         return _error("This email was not found.", 404)
-    user = db_session.get(User, session['user_id'])
+    user = db_session.get(User, current_user_id())
     prompt = reply_writer.build_prompt(
         thread, message_id, instructions, tone, current_draft, user.name or user.email
     )
