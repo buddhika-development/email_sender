@@ -20,6 +20,13 @@ class Config:
    SECRET_KEY = os.getenv("SECRET_KEY")
    # encrypts Google tokens in the database (a Fernet key)
    TOKEN_ENCRYPTION_KEY = os.getenv("TOKEN_ENCRYPTION_KEY")
+   # the mobile app. Google must be able to send the phone's browser back to this server,
+   # so on a real phone this is a public HTTPS address
+   MOBILE_GOOGLE_REDIRECT_URI = os.getenv("MOBILE_GOOGLE_REDIRECT_URI") or GOOGLE_REDIRECT_URI
+   # app addresses that may receive a sign-in, separated by commas
+   MOBILE_REDIRECT_URIS = [
+      uri.strip() for uri in os.getenv("MOBILE_REDIRECT_URIS", "emailsender://auth").split(",") if uri.strip()
+   ]
    # set to true when the app is served over HTTPS
    SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "false").lower() == "true"
 
