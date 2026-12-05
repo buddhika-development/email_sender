@@ -7,6 +7,8 @@ from threading import Lock
 
 from googleapiclient.discovery import build
 
+from src.libs.email_html import clean_email_html
+
 PAGE_SIZE = 20
 BATCH_SIZE = 10
 CACHE_SIZE = 1000
@@ -115,7 +117,7 @@ def _read_message(service, message: dict) -> dict:
         "reply_to": _reply_recipient(message),
         "date": int(message["internalDate"]),
         # the HTML version when there is one, otherwise plain text
-        "html": "".join(bodies["text/html"]) or None,
+        "html": clean_email_html("".join(bodies["text/html"])) or None,
         "text": "\n".join(bodies["text/plain"]),
         "attachments": attachments,
     }
