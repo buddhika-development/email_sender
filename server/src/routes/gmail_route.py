@@ -2,12 +2,10 @@ import json
 import logging
 import re
 
-import openai
 from flask import Blueprint, Response, request
 from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
 
-from src.config import config
 from src.extension import db_session
 from src.libs.mobile_auth import current_user_id
 from src.libs.response.response_types import SUCCESS
@@ -15,7 +13,8 @@ from src.services.database import redis as inbox_cache
 from src.services.database.models import User
 from src.services.google import gmail
 from src.services.google.credentials import ReauthRequired, load_credentials
-from src.services.llms import reply_writer
+from src.services.llms import registry, reply_writer
+from src.services.llms.base import LLMError
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +132,8 @@ def draft_reply_route(thread_id: str):
         return _error("Say what the reply should contain (up to 2000 characters).", 400)
     if current_draft is None or tone not in reply_writer.TONES:
         return _error("The draft or tone is not valid.", 400)
-    if not config.DEEPSEEK_API_KEY or not config.DEEPSEEK_WRITER_MODEL:
+    provider = registry.get_provider("deepseek")
+    if provider is None:
         return _error("The AI model is not set up on the server.", 503)
 
     # everything needing the database or Gmail happens before the stream starts
@@ -147,17 +147,10 @@ def draft_reply_route(thread_id: str):
 
     def generate():
         try:
-            for text in reply_writer.stream_reply(prompt):
+            for text in provider.stream(prompt):
                 yield f"data: {json.dumps({'content': text})}\n\n"
-        except Exception as error:
-            logger.exception("Writing the reply failed")
-            message = 'The AI could not finish the reply. Try again.'
-            status = error.status_code if isinstance(error, openai.APIStatusError) else None
-            if status == 401:
-                message = 'DeepSeek rejected the API key. Check DEEPSEEK_API_KEY on the server.'
-            elif status == 402:
-                message = 'The DeepSeek account has no balance left. Add credit and try again.'
-            yield f"data: {json.dumps({'error': message})}\n\n"
+        except LLMError as error:
+            yield f"data: {json.dumps({'error': str(error)})}\n\n"
         yield "data: [DONE]\n\n"
 
     return Response(
