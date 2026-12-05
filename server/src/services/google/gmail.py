@@ -1,7 +1,3 @@
-"""Reads and sends mail with the Gmail API, using plain dictionaries.
-
-Nothing is written to disk. Inbox rows are kept in memory to save Gmail quota.
-"""
 import base64
 import html
 from collections import OrderedDict
@@ -12,19 +8,13 @@ from threading import Lock
 from googleapiclient.discovery import build
 
 PAGE_SIZE = 20
-# Gmail rejects too many requests at once for one user, so details are fetched in small groups.
 BATCH_SIZE = 10
-
-# Gmail gives each user 6,000 quota units a minute and one row of the inbox costs 40,
-# so rows are reused until Gmail says the conversation changed (its historyId).
 CACHE_SIZE = 1000
 _cache: OrderedDict[tuple[int, str], tuple[str, dict]] = OrderedDict()
 _cache_lock = Lock()
 
-
 def build_service(credentials):
     return build("gmail", "v1", credentials=credentials, cache_discovery=False)
-
 
 def list_inbox(service, user_id: int, page_token: str | None = None, query: str | None = None) -> dict:
     """One page of inbox conversations, newest first."""
