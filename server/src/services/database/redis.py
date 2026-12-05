@@ -1,11 +1,12 @@
-"""Short-lived cache of each user's email list.
+"""Short-lived cache of each user's email list, and locks shared by all server processes.
 
-Values are encrypted, because they hold senders, subjects and snippets.
+Cached values are encrypted, because they hold senders, subjects and snippets.
 If Redis is unavailable the app carries on and asks Gmail directly.
 """
 import hashlib
 import json
 import logging
+import secrets
 import time
 
 import redis
@@ -78,3 +79,28 @@ def clear_thread_lists(user_id: int) -> None:
             _client.delete(*keys)
     except redis.RedisError as error:
         _failed("clear the cached email list", error)
+
+
+def acquire_lock(name: str, ttl: int) -> str | None:
+    """A token for release_lock(), or None if someone else holds the lock.
+
+    Without Redis everyone gets a token: sorting mail matters more than the lock.
+    """
+    token = secrets.token_hex(8)
+    if _paused():
+        return token
+    try:
+        # expires on its own, in case the process dies while holding it
+        return token if _client.set(f"lock:{name}", token, nx=True, ex=ttl) else None
+    except redis.RedisError as error:
+        _failed("take a lock", error)
+        return token
+
+
+def release_lock(name: str, token: str) -> None:
+    try:
+        # only our own: it may have expired and been taken by someone else
+        if _client.get(f"lock:{name}") == token:
+            _client.delete(f"lock:{name}")
+    except redis.RedisError as error:
+        _failed("release a lock", error)

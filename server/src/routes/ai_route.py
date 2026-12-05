@@ -1,4 +1,4 @@
-"""Which AI service writes the user's drafts."""
+"""The user's AI settings: which service to use, and whether it may sort the inbox."""
 from flask import Blueprint, request
 
 from src.extension import db_session
@@ -24,6 +24,7 @@ def _providers_data(user: User) -> dict:
         "providers": [{"id": p.id, "label": p.label} for p in registry.available_providers()],
         # may be missing from the list above, if it is no longer set up
         "selected": registry.selected_id(user.ai_provider),
+        "sorting_enabled": user.ai_sorting_enabled,
     }
 
 
@@ -56,3 +57,27 @@ def save_preference_route():
     user.ai_provider = provider_id
     db_session.commit()
     return SUCCESS("AI service saved", [_providers_data(user)])
+
+
+@ai_bp.route('/sorting', methods=['PUT'])
+def save_sorting_route():
+    """Turns sorting of the inbox on or off. While it is on, email text goes to the AI service."""
+    user = _current_user()
+    if user is None:
+        return _error("Please sign in again.", 401)
+
+    payload = request.get_json(silent=True)
+    enabled = payload.get('enabled') if isinstance(payload, dict) else None
+    if not isinstance(enabled, bool):
+        return _error("Say whether sorting is on or off.", 400)
+
+    if enabled:
+        provider = registry.get_provider(registry.selected_id(user.ai_provider))
+        if provider is None:
+            return _error("Choose an available AI service first.", 400)
+        # saved, so a later change of the server's default cannot send mail somewhere else
+        user.ai_provider = provider.id
+
+    user.ai_sorting_enabled = enabled
+    db_session.commit()
+    return SUCCESS("Setting saved", [_providers_data(user)])
