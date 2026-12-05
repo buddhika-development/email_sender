@@ -25,19 +25,19 @@ class LLMProvider(ABC):
         """True when the server has everything needed to use this provider."""
 
     @abstractmethod
-    def chat_model(self) -> BaseChatModel:
-        """A new connection to the model."""
+    def chat_model(self, precise: bool = False) -> BaseChatModel:
+        """A new connection to the model. precise: for sorting and extracting facts, not for writing."""
 
     def error_message(self, error: Exception) -> str:
         """Override this to explain errors that only this provider has."""
         if getattr(error, "status_code", None) == 401:
             return f"{self.label} rejected the API key. Check {self.api_key_setting} on the server."
-        return "The AI could not finish the reply. Try again."
+        return "The AI could not finish. Try again."
 
-    def stream(self, prompt: list) -> Iterator[str]:
+    def stream(self, prompt: list, precise: bool = False) -> Iterator[str]:
         """Yields the answer piece by piece. Raises LLMError if it cannot."""
         try:
-            for chunk in self.chat_model().stream(prompt):
+            for chunk in self.chat_model(precise).stream(prompt):
                 text = str(chunk.text)
                 if text:
                     yield text

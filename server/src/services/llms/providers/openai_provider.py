@@ -12,7 +12,7 @@ class OpenAIProvider(LLMProvider):
     def is_configured(self) -> bool:
         return bool(config.OPENAI_API_KEY and config.OPENAI_WRITER_MODEL)
 
-    def chat_model(self) -> ChatOpenAI:
+    def chat_model(self, precise: bool = False) -> ChatOpenAI:
         return ChatOpenAI(
             api_key=config.OPENAI_API_KEY,
             model=config.OPENAI_WRITER_MODEL,

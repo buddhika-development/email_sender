@@ -12,11 +12,11 @@ class DeepSeekProvider(LLMProvider):
     def is_configured(self) -> bool:
         return bool(config.DEEPSEEK_API_KEY and config.DEEPSEEK_WRITER_MODEL)
 
-    def chat_model(self) -> ChatDeepSeek:
+    def chat_model(self, precise: bool = False) -> ChatDeepSeek:
         return ChatDeepSeek(
             api_key=config.DEEPSEEK_API_KEY,
             model=config.DEEPSEEK_WRITER_MODEL,
-            temperature=1.0,
+            temperature=0.0 if precise else 1.0,
             streaming=True,
             # thinking is on by default; it is slow and not needed to write emails
             extra_body={"thinking": {"type": "disabled"}},
