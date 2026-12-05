@@ -33,7 +33,7 @@ def is_configured() -> bool:
     ])
 
 
-def _flow(**kwargs) -> Flow:
+def _flow(redirect_uri: str | None = None, **kwargs) -> Flow:
     client_config = {
         "web": {
             "client_id": config.GOOGLE_CLIENT_ID,
@@ -43,13 +43,13 @@ def _flow(**kwargs) -> Flow:
         }
     }
     return Flow.from_client_config(
-        client_config, scopes=SCOPES, redirect_uri=config.GOOGLE_REDIRECT_URI, **kwargs
+        client_config, scopes=SCOPES, redirect_uri=redirect_uri or config.GOOGLE_REDIRECT_URI, **kwargs
     )
 
 
-def build_authorization_url() -> tuple[str, str, str]:
+def build_authorization_url(redirect_uri: str | None = None) -> tuple[str, str, str]:
     """Returns the Google URL, plus the state and PKCE verifier to remember for the callback."""
-    flow = _flow()
+    flow = _flow(redirect_uri)
     url, state = flow.authorization_url(
         access_type="offline",  # ask for a refresh token
         prompt="consent",  # Google only sends the refresh token again when consent is shown
@@ -58,9 +58,9 @@ def build_authorization_url() -> tuple[str, str, str]:
     return url, state, flow.code_verifier
 
 
-def exchange_code(code: str, code_verifier: str):
+def exchange_code(code: str, code_verifier: str, redirect_uri: str | None = None):
     """Swaps the one-time code for tokens and returns (credentials, verified profile)."""
-    flow = _flow(code_verifier=code_verifier)
+    flow = _flow(redirect_uri, code_verifier=code_verifier)
     flow.fetch_token(code=code)
     credentials = flow.credentials
 
