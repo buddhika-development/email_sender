@@ -5,9 +5,30 @@ load_dotenv(verbose=True)
 
 class Config:
    DATABASE_URL = os.getenv("DATABASE_URL")
+   REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 
-   # mistral configurations
-   MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY")
-   MISTRAL_WRITER_MODEL= os.getenv("MISTRAL_WRITER_MODEL")
+   # DeepSeek configurations
+   DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY")
+   DEEPSEEK_WRITER_MODEL = os.getenv("DEEPSEEK_WRITER_MODEL", "deepseek-flash")
+
+   # Google sign-in
+   GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
+   GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET")
+   GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "http://localhost:3000/api/auth/google/callback")
+   FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
+
+   # signs the session cookie
+   SECRET_KEY = os.getenv("SECRET_KEY")
+   # encrypts Google tokens in the database (a Fernet key)
+   TOKEN_ENCRYPTION_KEY = os.getenv("TOKEN_ENCRYPTION_KEY")
+   # the mobile app. Google must be able to send the phone's browser back to this server,
+   # so on a real phone this is a public HTTPS address
+   MOBILE_GOOGLE_REDIRECT_URI = os.getenv("MOBILE_GOOGLE_REDIRECT_URI") or GOOGLE_REDIRECT_URI
+   # app addresses that may receive a sign-in, separated by commas
+   MOBILE_REDIRECT_URIS = [
+      uri.strip() for uri in os.getenv("MOBILE_REDIRECT_URIS", "emailsender://auth").split(",") if uri.strip()
+   ]
+   # set to true when the app is served over HTTPS
+   SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "false").lower() == "true"
 
 config = Config()
