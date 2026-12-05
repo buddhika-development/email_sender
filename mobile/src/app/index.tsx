@@ -148,6 +148,10 @@ export default function InboxScreen() {
         user={user}
         visible={account}
         onClose={() => setAccount(false)}
+        onSettings={() => {
+          setAccount(false);
+          router.push('/settings');
+        }}
         onSignOut={() => {
           setAccount(false);
           void signOut();

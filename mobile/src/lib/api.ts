@@ -80,14 +80,14 @@ function failure(body: { message?: string } | null, status: number): ApiError {
 }
 
 /** Calls Flask and returns the first item of its `data` list. */
-async function request<T>(path: string, payload?: unknown): Promise<T> {
+async function request<T>(path: string, payload?: unknown, method?: 'PUT'): Promise<T> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), TIMEOUT);
   let response: Response;
   let body: { message?: string; data?: unknown[] } | null;
   try {
     response = await fetch(`${API_URL}${path}`, {
-      method: payload === undefined ? 'GET' : 'POST',
+      method: method ?? (payload === undefined ? 'GET' : 'POST'),
       headers: headers(payload !== undefined),
       body: payload === undefined ? undefined : JSON.stringify(payload),
       credentials: 'omit',
@@ -125,10 +125,25 @@ export async function sendReply(threadId: string, messageId: string, body: strin
   await request(`/api/gmail/threads/${encodeURIComponent(threadId)}/reply`, { message_id: messageId, body });
 }
 
+export type AiProvider = { id: string; label: string };
+
+export type AiSettings = {
+  /** the services the server has set up */
+  providers: AiProvider[];
+  /** the one in use; not in the list above if it is no longer set up */
+  selected: string;
+};
+
+export const getAiSettings = () => request<AiSettings>('/api/ai/providers');
+
+export const saveAiProvider = (provider: string) =>
+  request<AiSettings>('/api/ai/preference', { provider }, 'PUT');
+
 /** Asks the AI for a reply and calls `onText` with each new piece as it arrives. */
 export async function streamDraft(
   threadId: string,
-  params: { message_id: string; instructions: string; tone: Tone; draft: string },
+  // `provider` is the service the user was told about, so the draft goes to that one only
+  params: { message_id: string; instructions: string; tone: Tone; draft: string; provider: string },
   onText: (piece: string) => void,
   signal: AbortSignal,
 ): Promise<void> {

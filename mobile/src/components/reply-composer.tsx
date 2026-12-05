@@ -8,6 +8,7 @@ import { Alert, AppText, Button, IconButton } from '@/components/ui';
 import { fonts, useTheme } from '@/constants/theme';
 import { ApiError, sendReply, streamDraft, type Message, type Tone } from '@/lib/api';
 import { senderName } from '@/lib/format';
+import { useAiSettings } from '@/lib/use-ai-settings';
 
 export type Mode = 'manual' | 'ai';
 
@@ -31,6 +32,7 @@ export function ReplyComposer({
   mode,
   onModeChange,
   onClose,
+  onOpenSettings,
   onSent,
 }: {
   visible: boolean;
@@ -41,6 +43,7 @@ export function ReplyComposer({
   mode: Mode;
   onModeChange: (mode: Mode) => void;
   onClose: () => void;
+  onOpenSettings: () => void;
   onSent: () => void;
 }) {
   const theme = useTheme();
@@ -61,6 +64,12 @@ export function ReplyComposer({
   const ai = mode === 'ai';
   const busy = generating || sending;
 
+  const { settings, provider, failed, reload } = useAiSettings();
+  // asked again each time the AI reply is shown, for example after visiting Settings
+  useEffect(() => {
+    if (visible && ai) void reload();
+  }, [visible, ai, reload]);
+
   function close() {
     if (sending) return;
     if (confirming) setConfirming(false);
@@ -68,6 +77,7 @@ export function ReplyComposer({
   }
 
   async function generate() {
+    if (!provider) return;
     const before = draft;
     const controller = new AbortController();
     abort.current = controller;
@@ -78,7 +88,7 @@ export function ReplyComposer({
     try {
       await streamDraft(
         threadId,
-        { message_id: message.id, instructions: instructions.trim(), tone, draft: before },
+        { message_id: message.id, instructions: instructions.trim(), tone, draft: before, provider: provider.id },
         (piece) => {
           written += piece;
           setDraft(written);
@@ -89,6 +99,8 @@ export function ReplyComposer({
     } catch (cause) {
       if (!controller.signal.aborted) {
         setError(cause instanceof ApiError ? cause.message : 'Could not write the reply.');
+        // the service may have stopped being available
+        void reload();
       }
     } finally {
       // the old text can be brought back if the new text replaced it
@@ -219,9 +231,27 @@ export function ReplyComposer({
                   label={draft ? 'Update draft' : 'Generate'}
                   icon="sparkles"
                   onPress={generate}
-                  disabled={sending || !instructions.trim()}
+                  disabled={sending || !provider || !instructions.trim()}
                   height={46}
                 />
+              )}
+              {settings && !provider && (
+                <>
+                  <Alert>
+                    {settings.providers.length
+                      ? 'The AI service you chose is not available. Choose another one in Settings.'
+                      : 'AI writing is not set up on the server.'}
+                  </Alert>
+                  {settings.providers.length > 0 && (
+                    <Button kind="secondary" label="Open Settings" onPress={onOpenSettings} height={46} />
+                  )}
+                </>
+              )}
+              {!settings && failed && (
+                <>
+                  <Alert>Could not load the AI services.</Alert>
+                  <Button kind="secondary" label="Try again" icon="undo" onPress={reload} height={46} />
+                </>
               )}
             </View>
           )}
@@ -277,10 +307,21 @@ export function ReplyComposer({
                 style={ai && !generating && previousDraft !== null ? styles.flex : undefined}
               />
             </View>
-            {ai && (
-              <AppText variant="footnote" color={theme.muted} style={styles.privacy}>
-                This conversation is sent to DeepSeek to write the draft.
-              </AppText>
+            {ai && (provider || (settings && settings.providers.length > 0)) && (
+              <View style={styles.privacyBlock}>
+                <AppText variant="footnote" color={theme.muted} style={styles.privacy}>
+                  {provider
+                    ? `This conversation is sent to ${provider.label} to write the draft.`
+                    : 'Nothing is sent to an AI service until you choose one.'}
+                </AppText>
+                {provider && (
+                  <Pressable accessibilityRole="link" hitSlop={12} disabled={busy} onPress={onOpenSettings}>
+                    <AppText variant="footnote" color={theme.accent} style={styles.link}>
+                      Change in Settings
+                    </AppText>
+                  </Pressable>
+                )}
+              </View>
             )}
           </View>
         </KeyboardAvoidingView>
@@ -324,6 +365,8 @@ const styles = StyleSheet.create({
   error: { paddingHorizontal: 16, paddingBottom: 8 },
   footer: { paddingHorizontal: 16, paddingTop: 12, gap: 8, borderTopWidth: 1 },
   footerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  privacyBlock: { alignItems: 'center', gap: 4 },
   privacy: { textAlign: 'center' },
+  link: { textDecorationLine: 'underline' },
   summary: { borderRadius: 12, padding: 14, gap: 4 },
 });

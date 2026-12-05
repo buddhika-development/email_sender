@@ -1,5 +1,5 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -39,6 +39,22 @@ function Conversation({ threadId }: { threadId: string }) {
       current = false;
     };
   }, [threadId, attempt]);
+
+  // the reply screen covers everything, so it closes for Settings and opens again afterwards
+  const resumeReply = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!resumeReply.current) return;
+      resumeReply.current = false;
+      setReplying(true);
+    }, []),
+  );
+
+  function openSettings() {
+    resumeReply.current = true;
+    setReplying(false);
+    router.push('/settings');
+  }
 
   /** Reloads the conversation so the sent reply appears in it. */
   const showSentReply = useCallback(() => {
@@ -123,6 +139,7 @@ function Conversation({ threadId }: { threadId: string }) {
             mode={mode}
             onModeChange={setMode}
             onClose={() => setReplying(false)}
+            onOpenSettings={openSettings}
             onSent={showSentReply}
           />
         </>
