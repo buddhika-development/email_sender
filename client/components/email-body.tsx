@@ -4,9 +4,10 @@ import type { Message } from "@/lib/api";
 // - the sandbox (without allow-scripts or allow-same-origin) stops scripts and
 //   any access to this app;
 // - the policy below blocks everything loaded from outside, which also stops
-//   tracking pixels from telling the sender the mail was opened.
+//   tracking pixels from telling the sender the mail was opened, and forms
+//   from sending anything.
 const SAFE_HEAD = `<!doctype html><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
 <base target="_blank">
 <style>body { font-family: Arial, sans-serif; margin: 12px; overflow-wrap: anywhere; }</style>`;
 
