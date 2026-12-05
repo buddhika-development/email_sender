@@ -30,6 +30,47 @@ export function shortDate(timestamp: number): string {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
+/**
+ * The website or mail address a link really goes to, or null for any other kind of link.
+ * In "https://bank.com@evil.com/" that is evil.com.
+ */
+export function linkTarget(url: string): string | null {
+  if (/^mailto:/i.test(url)) return url.slice('mailto:'.length).split('?')[0] || null;
+  const authority = url.match(/^https?:\/\/([^/?#\\]*)/i)?.[1];
+  return authority?.split('@').pop()?.toLowerCase() || null;
+}
+
+/** A name with letters outside plain English (or their encoded form) can imitate another. */
+export function isLookalike(site: string): boolean {
+  return /(^|\.)xn--|[^ -~]/.test(site);
+}
+
+export type TextPart = { text: string } | { link: string; site: string };
+
+/** An email's words with its web addresses picked out, so they can be shown short. */
+export function splitLinks(text: string): TextPart[] {
+  // plain text emails often wrap an address in <...>
+  const plain = text.replace(/<(https?:\/\/[^\s<>]+)>/gi, '$1');
+  const parts: TextPart[] = [];
+  let end = 0;
+  for (const match of plain.matchAll(/https?:\/\/[^\s<>"]+/gi)) {
+    // punctuation after an address belongs to the sentence
+    const link = match[0].replace(match[0].includes('(') ? /[.,;:!?'\]]+$/ : /[.,;:!?'\])]+$/, '');
+    const site = linkTarget(link);
+    if (!site) continue;
+    if (match.index > end) parts.push({ text: plain.slice(end, match.index) });
+    parts.push({ link, site });
+    end = match.index + link.length;
+  }
+  if (end < plain.length) parts.push({ text: plain.slice(end) });
+  return parts;
+}
+
+/** Whether the email asks for pictures from the internet that can be loaded safely. */
+export function hasRemoteImages(html: string): boolean {
+  return /<img\b[^>]*\ssrc\s*=\s*["']?https:/i.test(html) || /url\(\s*(["']|&quot;)?https:/i.test(html);
+}
+
 /** The start of an email as plain text. */
 export function preview(message: Message): string {
   const text = message.text.trim() ? message.text : htmlToText(message.html ?? '');
