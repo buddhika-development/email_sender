@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Icon } from "@/components/icon";
+import { KeyInfoPanel } from "@/components/key-info";
 import { MessageCard } from "@/components/message-card";
 import { ReplyComposer, type Mode } from "@/components/reply-composer";
 import { Alert, EmptyState, primaryButton, secondaryButton } from "@/components/ui";
@@ -115,6 +116,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
                 <p className="text-[13px] break-words text-muted">{summary(thread, user.email)}</p>
               </div>
               {error && <Alert>{error}</Alert>}
+              <KeyInfoPanel threadId={thread.id} lastMessageId={thread.messages.at(-1)?.id ?? ""} />
               {thread.messages.map((message) => {
                 const open = toggled[message.id] ?? openByDefault;
                 return (

@@ -3,11 +3,13 @@
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { Icon } from "@/components/icon";
 import { ThreadList } from "@/components/thread-list";
 import { TopBar } from "@/components/top-bar";
 import { Alert, EmptyState, secondaryButton } from "@/components/ui";
 import { getCurrentUser, logout, type User } from "@/lib/api";
 import { MailContext, type SavedReply } from "@/lib/mail-context";
+import { useSorting } from "@/lib/use-sorting";
 
 /**
  * Shared by all mail pages: the sign-in check, the top bar and the inbox list.
@@ -24,6 +26,7 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [reloads, setReloads] = useState(0);
+  const sorting = useSorting();
 
   // coming back to the inbox looks for new mail
   const [lastPath, setLastPath] = useState(pathname);
@@ -76,7 +79,7 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
   }
 
   return (
-    <MailContext.Provider value={{ user, refreshInbox, drafts }}>
+    <MailContext.Provider value={{ user, refreshInbox, drafts, sorting }}>
       <div className="flex h-dvh flex-col">
         <TopBar
           user={user}
@@ -104,8 +107,23 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
           >
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3.5">
               <h2 className="text-xl font-semibold">{query ? "Search results" : "Inbox"}</h2>
-              <span className="text-xs text-muted">Newest first</span>
+              {sorting.progress && !query ? (
+                <span role="status" className="text-xs font-medium text-primary-text">
+                  Sorting {sorting.progress.done} of {sorting.progress.total}…
+                </span>
+              ) : (
+                <span className="text-xs text-muted">Newest first</span>
+              )}
             </div>
+            {sorting.error && !query && (
+              <div role="alert" className="flex items-center gap-2 bg-danger-soft px-4 py-2 text-xs text-danger">
+                <Icon name="alert" />
+                <p className="min-w-0 flex-1">Sorting did not finish. {sorting.error}</p>
+                <button type="button" onClick={sorting.retry} className="shrink-0 text-[13px] font-medium">
+                  Try again
+                </button>
+              </div>
+            )}
             <ThreadList
               key={query}
               query={query}

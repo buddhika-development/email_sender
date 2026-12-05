@@ -4,6 +4,11 @@ export type User = {
   picture: string | null;
 };
 
+export type Category = "business" | "marketing" | "personal" | "professional" | "other";
+
+/** What the AI said about a conversation. */
+export type Label = { category: Category; is_important: boolean };
+
 export type ThreadSummary = {
   id: string;
   subject: string;
@@ -12,11 +17,15 @@ export type ThreadSummary = {
   date: number;
   unread: boolean;
   message_count: number;
+  last_message_id: string;
+  /** null until the conversation is sorted, or while sorting is off */
+  label: Label | null;
 };
 
 export type ThreadPage = {
   threads: ThreadSummary[];
   next_page_token: string | null;
+  sorting_enabled: boolean;
 };
 
 export type Message = {
@@ -78,10 +87,14 @@ const pending = new Map<string, Promise<unknown>>();
  * effects twice in development, and every Gmail request costs quota.
  */
 function requestOnce<T>(path: string): Promise<T> {
-  let promise = pending.get(path) as Promise<T> | undefined;
+  return shared(path, () => request<T>(path));
+}
+
+function shared<T>(key: string, start: () => Promise<T>): Promise<T> {
+  let promise = pending.get(key) as Promise<T> | undefined;
   if (!promise) {
-    promise = request<T>(path).finally(() => pending.delete(path));
-    pending.set(path, promise);
+    promise = start().finally(() => pending.delete(key));
+    pending.set(key, promise);
   }
   return promise;
 }
@@ -132,8 +145,20 @@ export async function streamDraft(
     throw new ApiError(body?.message ?? "Could not reach the server.", response.status);
   }
 
-  // server-sent events: "data: {...}" blocks separated by a blank line
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  await readEvents<{ content?: string }>(
+    response.body,
+    (message) => message.content && onText(message.content),
+    "The reply was cut off. Try again.",
+  );
+}
+
+/** Reads server-sent events, "data: {...}" blocks separated by a blank line, until "[DONE]". */
+async function readEvents<T>(
+  body: NonNullable<Response["body"]>,
+  onEvent: (event: T) => void,
+  cutOff: string,
+): Promise<void> {
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   while (true) {
     const { done, value } = await reader.read();
@@ -144,12 +169,56 @@ export async function streamDraft(
     for (const event of events) {
       const data = event.replace(/^data: /, "");
       if (data === "[DONE]") return;
-      const message: { content?: string; error?: string } = JSON.parse(data);
+      const message: T & { error?: string } = JSON.parse(data);
       if (message.error) throw new ApiError(message.error, 502);
-      if (message.content) onText(message.content);
+      onEvent(message);
     }
   }
-  throw new ApiError("The reply was cut off. Try again.", 502);
+  throw new ApiError(cutOff, 502);
+}
+
+/** Sorts up to 20 conversations and calls `onLabel` as soon as each one is known. */
+export async function streamLabels(
+  threadIds: string[],
+  onLabel: (label: Label & { thread_id: string }) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const response = await fetch("/api/gmail/threads/labels", post({ thread_ids: threadIds }, signal));
+  if (!response.ok || !response.body) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(body?.message ?? "Could not reach the server.", response.status);
+  }
+  await readEvents<{ label?: Label & { thread_id: string } }>(
+    response.body,
+    (message) => message.label && onLabel(message.label),
+    "The connection was cut off.",
+  );
+}
+
+export type KeyFact = { text: string; quote: string };
+
+export type KeyInfoSection =
+  | "warnings"
+  | "actions"
+  | "dates"
+  | "money"
+  | "questions"
+  | "changes"
+  | "statements";
+
+export type KeyInfo =
+  | { status: "not_sorted" | "not_needed" }
+  | {
+      status: "ready";
+      key_info: { summary: string } & Record<KeyInfoSection, KeyFact[]>;
+      attachments: string[];
+    };
+
+/** `version` names the state of the conversation, so a newer one is asked about again. */
+export function getKeyInfo(threadId: string, version: string): Promise<KeyInfo> {
+  const path = `/api/gmail/threads/${encodeURIComponent(threadId)}/key-info`;
+  // shared, so React's second run in development does not ask the AI twice
+  return shared(`${path} ${version}`, () => request<KeyInfo>(path, post({})));
 }
 
 export type AiProvider = { id: string; label: string };
@@ -159,6 +228,8 @@ export type AiSettings = {
   providers: AiProvider[];
   /** the one in use; not in the list above if it is no longer set up */
   selected: string;
+  /** whether the inbox may be sorted, which sends email text to the service */
+  sorting_enabled: boolean;
 };
 
 export function getAiSettings(): Promise<AiSettings> {
@@ -170,5 +241,13 @@ export function saveAiProvider(provider: string): Promise<AiSettings> {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ provider }),
+  });
+}
+
+export function saveSorting(enabled: boolean): Promise<AiSettings> {
+  return request<AiSettings>("/api/ai/sorting", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
   });
 }

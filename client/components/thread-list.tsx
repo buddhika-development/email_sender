@@ -5,9 +5,11 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Icon } from "@/components/icon";
+import { LabelChips } from "@/components/label-chips";
 import { Alert, Avatar, EmptyState, secondaryButton } from "@/components/ui";
 import { ApiError, getThreads, type ThreadSummary } from "@/lib/api";
 import { initials, senderName, shortDate } from "@/lib/format";
+import { useMail } from "@/lib/mail-context";
 
 /**
  * One list of conversations. Give it `key={query}` so a new search starts fresh.
@@ -30,6 +32,10 @@ export function ThreadList({
   const [nextPage, setNextPage] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // null until a page has been loaded
+  const [sortingEnabled, setSortingEnabled] = useState<boolean | null>(null);
+  const { sorting } = useMail();
+  const { observe, attempt } = sorting;
   // true once "Load more" was used: a reload must then keep the older pages
   const extended = useRef(false);
 
@@ -54,6 +60,7 @@ export function ThreadList({
             : page.threads,
         );
         if (!extended.current) setNextPage(page.next_page_token);
+        setSortingEnabled(page.sorting_enabled);
         setError(null);
       })
       .catch((cause) => current && showError(cause))
@@ -63,12 +70,18 @@ export function ThreadList({
     };
   }, [query, reloads, showError]);
 
+  // only the inbox is sorted; search results just show the labels they already have
+  useEffect(() => {
+    if (sortingEnabled !== null) observe(threads, sortingEnabled, !query);
+  }, [threads, sortingEnabled, query, attempt, observe]);
+
   async function loadMore(pageToken: string) {
     setLoading(true);
     setError(null);
     try {
       const page = await getThreads(query, pageToken);
       extended.current = true;
+      setSortingEnabled(page.sorting_enabled);
       setThreads((shown) => {
         // new mail can shift the pages, so skip conversations already listed
         const ids = new Set(shown.map((thread) => thread.id));
@@ -135,6 +148,11 @@ export function ThreadList({
       <ul>
         {threads.map((thread) => {
           const selected = thread.id === threadId;
+          const arrived = sorting.labels.get(thread.id);
+          // a label for an older message no longer counts
+          const label = arrived?.last_message_id === thread.last_message_id ? arrived : thread.label;
+          const shownLabel = sorting.enabled ? label : null;
+          const waiting = !shownLabel && !query && sorting.pending.has(thread.id);
           return (
             <li key={thread.id} className="border-b border-line">
               <Link
@@ -173,6 +191,7 @@ export function ThreadList({
                     {thread.subject || "(no subject)"}
                   </span>
                   <span className="block truncate text-[13px] text-muted">{thread.snippet}</span>
+                  {(shownLabel || waiting) && <LabelChips label={shownLabel} />}
                 </span>
               </Link>
             </li>

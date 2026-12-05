@@ -18,6 +18,8 @@
   --success-soft: #ecfdf3;
   --danger: #b42318;
   --danger-soft: #fef3f2;
+  --warning: #92400e;
+  --warning-soft: #fef3c7;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -37,6 +39,8 @@
     --success-soft: #0f2a1e;
     --danger: #f99189;
     --danger-soft: #321719;
+    --warning: #fbbf24;
+    --warning-soft: #3a2e12;
   }
 }
 
@@ -56,6 +60,8 @@
   --color-success-soft: var(--success-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
   --font-sans: var(--font-geist-sans), Arial, Helvetica, sans-serif;
   --font-mono: var(--font-geist-mono), monospace;
 }

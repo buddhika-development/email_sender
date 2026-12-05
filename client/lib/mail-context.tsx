@@ -3,6 +3,7 @@
 import { createContext, useContext } from "react";
 
 import type { Tone, User } from "@/lib/api";
+import type { Sorting } from "@/lib/use-sorting";
 
 /** An unsent reply, kept while the user is elsewhere, such as in Settings. */
 export type SavedReply = { draft: string; instructions: string; tone: Tone; mode: "manual" | "ai" };
@@ -14,6 +15,8 @@ export type MailContextValue = {
   refreshInbox: () => void;
   /** unsent replies by conversation id; kept in memory only */
   drafts: Map<string, SavedReply>;
+  /** the AI labels of the inbox */
+  sorting: Sorting;
 };
 
 export const MailContext = createContext<MailContextValue | null>(null);

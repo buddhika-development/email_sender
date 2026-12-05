@@ -6,10 +6,12 @@ import { useState } from "react";
 
 import { Icon } from "@/components/icon";
 import { Alert, ghostButton, secondaryButton } from "@/components/ui";
-import { ApiError, saveAiProvider, type AiProvider } from "@/lib/api";
+import { ApiError, saveAiProvider, saveSorting, type AiProvider } from "@/lib/api";
+import { useMail } from "@/lib/mail-context";
 import { useAiSettings } from "@/lib/use-ai-settings";
 
 export function SettingsView() {
+  const ai = useAiSettings();
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-160 flex-col items-start gap-4 p-3 md:py-8">
@@ -18,16 +20,19 @@ export function SettingsView() {
           Back to inbox
         </Link>
         <h1 className="text-xl font-semibold">Settings</h1>
-        <AiWriting />
+        <AiWriting ai={ai} />
+        <InboxSorting ai={ai} />
       </div>
     </div>
   );
 }
 
-/** The choice of AI service. It is saved at once and used for every draft. */
-function AiWriting() {
+type Ai = ReturnType<typeof useAiSettings>;
+
+/** The choice of AI service. It is saved at once and used for drafts and sorting. */
+function AiWriting({ ai }: { ai: Ai }) {
   const router = useRouter();
-  const { settings, setSettings, provider, failed, reload } = useAiSettings();
+  const { settings, setSettings, provider, failed, reload } = ai;
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +68,7 @@ function AiWriting() {
           AI writing
         </h2>
         <p className="text-[13px] text-muted">
-          Choose the service that writes your drafts. It is used for every draft, on web and mobile.
+          Choose the AI service for your drafts and inbox sorting. It is used on web and mobile.
         </p>
       </div>
 
@@ -122,7 +127,90 @@ function AiWriting() {
       {saved && <Alert kind="success">Saved. New drafts are written by {saved}.</Alert>}
       {error && <Alert>{error}</Alert>}
 
-      <p className="text-xs text-muted">A conversation is sent to this service only when you ask for a draft.</p>
+      <p className="text-xs text-muted">
+        {settings?.sorting_enabled
+          ? "Used for your drafts, and to sort your inbox while sorting is on."
+          : "A conversation is sent to this service only when you ask for a draft."}
+      </p>
+    </section>
+  );
+}
+
+/** Turning this on lets the app send email text to the AI service without being asked each time. */
+function InboxSorting({ ai }: { ai: Ai }) {
+  const router = useRouter();
+  const { sorting, refreshInbox } = useMail();
+  const { settings, setSettings, provider, reload } = ai;
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // the other card says when the settings cannot be loaded
+  if (!settings) return null;
+
+  const on = settings.sorting_enabled;
+  // it can always be turned off, but only turned on with a service that works
+  const unavailable = !on && !provider;
+  const service = provider?.label ?? "the AI service";
+
+  async function toggle() {
+    setSaving(true);
+    setError(null);
+    try {
+      const saved = await saveSorting(!on);
+      setSettings(saved);
+      if (!saved.sorting_enabled) sorting.turnOff();
+      // the list then learns the new setting, and sorting starts if it is on
+      refreshInbox();
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) router.replace("/login");
+      else {
+        setError(`Could not save. Sorting is still ${on ? "on" : "off"}.`);
+        reload();
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section
+      aria-labelledby="inbox-sorting"
+      className="flex w-full flex-col gap-3.5 rounded-xl border border-line bg-surface p-6"
+    >
+      <div className="flex items-center gap-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <h2 id="inbox-sorting" className="font-semibold">
+            Sort my inbox with AI
+          </h2>
+          <p id="inbox-sorting-about" className="text-[13px] text-muted">
+            Gives each conversation a category and marks the important ones. Lists the key points of important and
+            business conversations when you open them.
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-labelledby="inbox-sorting"
+          aria-describedby="inbox-sorting-about inbox-sorting-privacy"
+          disabled={saving || unavailable}
+          onClick={toggle}
+          className={`flex h-6.5 w-11 shrink-0 items-center rounded-full p-0.75 transition-colors disabled:opacity-40 ${
+            on ? "justify-end bg-primary" : "justify-start bg-line-strong"
+          }`}
+        >
+          <span aria-hidden="true" className={`size-5 rounded-full ${on ? "bg-white" : "bg-surface"}`} />
+        </button>
+      </div>
+
+      {unavailable && <Alert>Choose an available AI service first.</Alert>}
+      {error && <Alert>{error}</Alert>}
+
+      <p id="inbox-sorting-privacy" className="text-xs text-muted">
+        {on ? `On. ${provider?.label ?? "The AI service"} receives` : `Off. If you turn this on, ${service} receives`}{" "}
+        the sender, subject and first part of each email as your inbox loads, and the latest messages of important and
+        business conversations you open.
+      </p>
     </section>
   );
 }
