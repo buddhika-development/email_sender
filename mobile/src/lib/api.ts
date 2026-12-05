@@ -109,10 +109,12 @@ export const getCurrentUser = () => request<User>('/api/auth/me');
 export const exchangeCode = (code: string, codeVerifier: string) =>
   request<{ token: string; user: User }>('/api/auth/mobile/token', { code, code_verifier: codeVerifier });
 
-export function getThreads(query: string, pageToken?: string): Promise<ThreadPage> {
+/** `refresh` makes the server skip its cached list and ask Gmail. */
+export function getThreads(query: string, pageToken?: string, refresh?: boolean): Promise<ThreadPage> {
   const params = [
     query && `q=${encodeURIComponent(query)}`,
     pageToken && `pageToken=${encodeURIComponent(pageToken)}`,
+    refresh && 'refresh=1',
   ].filter(Boolean);
   return request<ThreadPage>(`/api/gmail/threads?${params.join('&')}`);
 }

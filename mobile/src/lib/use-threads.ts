@@ -16,7 +16,7 @@ export function useThreads(query: string) {
   const extended = useRef(false);
   const busyMore = useRef(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force?: boolean) => {
     if (shownQuery.current !== query) {
       shownQuery.current = query;
       extended.current = false;
@@ -26,7 +26,7 @@ export function useThreads(query: string) {
       setLoading(true);
     }
     try {
-      const page = await getThreads(query);
+      const page = await getThreads(query, undefined, force);
       if (shownQuery.current !== query) return;
       const ids = new Set(page.threads.map((thread) => thread.id));
       setThreads((shown) =>
@@ -43,7 +43,7 @@ export function useThreads(query: string) {
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
-    await load();
+    await load(true);
     setRefreshing(false);
   }, [load]);
 
