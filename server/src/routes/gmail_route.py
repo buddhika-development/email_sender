@@ -11,6 +11,7 @@ from src.config import config
 from src.extension import db_session
 from src.libs.mobile_auth import current_user_id
 from src.libs.response.response_types import SUCCESS
+from src.services.database import redis as inbox_cache
 from src.services.database.models import User
 from src.services.google import gmail
 from src.services.google.credentials import ReauthRequired, load_credentials
@@ -74,12 +75,19 @@ def do_not_cache(response):
 @gmail_bp.route('/threads', methods=['GET'])
 def list_threads_route():
     service = _gmail_service()
-    data = gmail.list_inbox(
-        service,
-        user_id=current_user_id(),
-        page_token=request.args.get('pageToken') or None,
-        query=request.args.get('q') or None,
-    )
+    user_id = current_user_id()
+    page_token = request.args.get('pageToken') or None
+    query = request.args.get('q') or None
+
+    refresh = request.args.get('refresh') == '1'
+
+    data = None if refresh else inbox_cache.get_thread_list(user_id, query, page_token)
+    if data is None:
+        data = gmail.list_inbox(service, user_id=user_id, page_token=page_token, query=query)
+        # only once Gmail has answered, so a failed refresh keeps the old list
+        if refresh:
+            inbox_cache.clear_thread_lists(user_id)
+        inbox_cache.save_thread_list(user_id, query, page_token, data)
     return SUCCESS("Inbox loaded", [data])
 
 
@@ -185,5 +193,8 @@ def send_reply_route(thread_id: str):
     except OSError:
         logger.exception("Connection lost while sending")
         return _error(unconfirmed, 502)
+    finally:
+        # also after an unconfirmed send, which may have reached Gmail
+        inbox_cache.clear_thread_lists(current_user_id())
 
     return SUCCESS("Reply sent", [{"id": sent_id}])

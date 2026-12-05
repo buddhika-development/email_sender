@@ -11,6 +11,7 @@ from src.extension import db_session
 from src.libs import mobile_auth
 from src.libs.crypto import encrypt
 from src.libs.response.response_types import SUCCESS
+from src.services.database import redis as inbox_cache
 from src.services.database.models import GoogleAccount, User
 from src.services.google import oauth
 
@@ -89,6 +90,7 @@ def google_callback_route():
             return _login_failed("missing_permissions", app_uri)
 
         user = _save_user(profile, credentials, granted)
+        inbox_cache.clear_thread_lists(user.id)
     except Exception:
         db_session.rollback()
         logger.exception("Google sign-in failed")
@@ -162,5 +164,8 @@ def current_user_route():
 
 @auth_bp.route('/logout', methods=['POST'])
 def logout_route():
+    user_id = session.get('user_id')
+    if user_id:
+        inbox_cache.clear_thread_lists(user_id)
     session.clear()
     return SUCCESS("Signed out", [])

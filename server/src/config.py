@@ -5,6 +5,7 @@ load_dotenv(verbose=True)
 
 class Config:
    DATABASE_URL = os.getenv("DATABASE_URL")
+   REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 
    # DeepSeek configurations
    DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY")
