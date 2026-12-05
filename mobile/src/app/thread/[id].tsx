@@ -3,13 +3,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { MessageCard } from '@/components/message-card';
+import { ClosedMessage, OpenMessage } from '@/components/message-card';
 import { ReplyComposer, type Mode } from '@/components/reply-composer';
 import { Alert, AppText, Button, EmptyState, IconButton } from '@/components/ui';
 import { useTheme } from '@/constants/theme';
-import { ApiError, getThread, type Thread } from '@/lib/api';
+import { ApiError, getThread, type Message, type Thread } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { senderAddress, senderName } from '@/lib/format';
 
 export default function ThreadScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -26,8 +25,8 @@ function Conversation({ threadId }: { threadId: string }) {
   const [sent, setSent] = useState(false);
   const [mode, setMode] = useState<Mode>('manual');
   const [replying, setReplying] = useState(false);
-  // messages the user opened or closed by hand
-  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  // the message the user chose to read, when it is not the newest
+  const [chosen, setChosen] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -45,7 +44,7 @@ function Conversation({ threadId }: { threadId: string }) {
   const showSentReply = useCallback(() => {
     setReplying(false);
     setSent(true);
-    setToggled({});
+    setChosen(null);
     getThread(threadId)
       .then(setThread)
       .catch(() => setError('The reply was sent, but the conversation could not be reloaded.'));
@@ -62,6 +61,10 @@ function Conversation({ threadId }: { threadId: string }) {
   const subject = thread ? thread.subject || '(no subject)' : '';
   // the newest message is the one answered
   const target = thread?.messages.at(-1);
+  // one message is open at a time; the others are one line each, above and below it
+  const messages = thread?.messages ?? [];
+  const openIndex = Math.max(0, messages.findIndex((message) => message.id === (chosen ?? target?.id)));
+  const open = messages[openIndex];
 
   return (
     <SafeAreaView style={[styles.flex, { backgroundColor: theme.surface }]}>
@@ -90,27 +93,18 @@ function Conversation({ threadId }: { threadId: string }) {
             }}
           />
         )}
-        {thread && (
-          <ScrollView contentContainerStyle={styles.messages}>
-            <AppText variant="footnote" color={theme.muted}>
-              {summary(thread, user.email)}
-            </AppText>
-            {error && <Alert>{error}</Alert>}
-            {thread.messages.map((message) => {
-              const open = toggled[message.id] ?? message.id === target?.id;
-              return (
-                <MessageCard
-                  key={message.id}
-                  message={message}
-                  userEmail={user.email}
-                  open={open}
-                  collapsible={thread.messages.length > 1}
-                  onToggle={() => setToggled((all) => ({ ...all, [message.id]: !open }))}
-                />
-              );
-            })}
-            {sent && <Alert kind="success">Reply sent.</Alert>}
-          </ScrollView>
+        {thread && open && (
+          <>
+            {(error || sent) && (
+              <View style={styles.notices}>
+                {error && <Alert>{error}</Alert>}
+                {sent && <Alert kind="success">Reply sent.</Alert>}
+              </View>
+            )}
+            <ClosedMessages messages={messages.slice(0, openIndex)} userEmail={user.email} onOpen={setChosen} />
+            <OpenMessage key={open.id} message={open} userEmail={user.email} />
+            <ClosedMessages messages={messages.slice(openIndex + 1)} userEmail={user.email} onOpen={setChosen} />
+          </>
         )}
       </View>
 
@@ -137,22 +131,32 @@ function Conversation({ threadId }: { threadId: string }) {
   );
 }
 
-/** For example "2 messages · Nimal Fernando and you". */
-function summary(thread: Thread, userEmail: string): string {
-  const count = thread.messages.length;
-  const others = new Set(
-    thread.messages
-      .filter((message) => senderAddress(message.from).toLowerCase() !== userEmail.toLowerCase())
-      .map((message) => senderName(message.from)),
+/** The messages that are not being read. They scroll on their own when there are many. */
+function ClosedMessages({
+  messages,
+  userEmail,
+  onOpen,
+}: {
+  messages: Message[];
+  userEmail: string;
+  onOpen: (id: string) => void;
+}) {
+  if (!messages.length) return null;
+  return (
+    <ScrollView style={styles.closed}>
+      {messages.map((message) => (
+        <ClosedMessage key={message.id} message={message} userEmail={userEmail} onOpen={() => onOpen(message.id)} />
+      ))}
+    </ScrollView>
   );
-  const people = others.size ? `${[...others].join(', ')} and you` : 'you';
-  return `${count} ${count === 1 ? 'message' : 'messages'} · ${people}`;
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   nav: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 52, paddingLeft: 6, paddingRight: 16, borderBottomWidth: 1 },
   loading: { marginTop: 32 },
-  messages: { padding: 12, gap: 10 },
+  notices: { padding: 12, gap: 10 },
+  // about two rows, so the open email keeps most of the screen
+  closed: { flexGrow: 0, flexShrink: 0, maxHeight: 112 },
   replyBar: { flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, borderTopWidth: 1 },
 });

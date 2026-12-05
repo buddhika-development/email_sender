@@ -1,74 +1,109 @@
 import { useState } from 'react';
-import { Alert as NativeAlert, Linking, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { WebView, type WebViewNavigation } from 'react-native-webview';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { EmailFrame } from '@/components/email-frame';
+import { LinkSheet } from '@/components/link-sheet';
 import { AppText } from '@/components/ui';
-import { useTheme } from '@/constants/theme';
+import { fonts, useTheme } from '@/constants/theme';
 import type { Message } from '@/lib/api';
-import { htmlToText } from '@/lib/format';
+import { hasRemoteImages, htmlToText, splitLinks } from '@/lib/format';
 
-// Email HTML is written by strangers, so it is locked down:
-// - scripts are turned off;
-// - the policy below blocks everything loaded from outside, which also stops
-//   tracking pixels from telling the sender the mail was opened.
-const SAFE_HEAD = `<!doctype html><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<style>body { font-family: sans-serif; margin: 12px; overflow-wrap: anywhere; }</style>`;
-
-/** An email as readable text, with its original layout one tap away. */
+/**
+ * The words of one email. The formatted version comes first, with pictures hidden
+ * until asked for, and plain text is one tap away. Fills the space it is given.
+ */
 export function EmailBody({ message }: { message: Message }) {
   const theme = useTheme();
-  const { height } = useWindowDimensions();
-  const [original, setOriginal] = useState(false);
-  const text = message.text.trim() || htmlToText(message.html ?? '');
+  const [plain, setPlain] = useState(false);
+  const [images, setImages] = useState(false);
+  const [link, setLink] = useState<string | null>(null);
+  const { html } = message;
+  const text = message.text.trim() || htmlToText(html ?? '');
+  const formatted = html && !plain ? html : null;
 
   return (
-    <View style={styles.body}>
-      {original && message.html ? (
-        // emails assume a white background
-        <View style={[styles.frame, { height: height * 0.5, borderColor: theme.border }]}>
-          <WebView
-            source={{ html: SAFE_HEAD + message.html }}
-            originWhitelist={['*']}
-            javaScriptEnabled={false}
-            domStorageEnabled={false}
-            nestedScrollEnabled
-            setSupportMultipleWindows={false}
-            onShouldStartLoadWithRequest={openOutside}
-          />
+    <View style={styles.flex}>
+      {html && (
+        <View style={[styles.switchArea, { backgroundColor: theme.surface }]}>
+          <View accessibilityRole="tablist" style={[styles.switch, { backgroundColor: theme.subtle }]}>
+            <Tab label="Formatted" selected={!plain} onPress={() => setPlain(false)} />
+            <Tab label="Plain text" selected={plain} onPress={() => setPlain(true)} />
+          </View>
         </View>
-      ) : (
-        <AppText selectable>{text || '(no text)'}</AppText>
       )}
-      {message.html && (
-        <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setOriginal((shown) => !shown)}>
-          <AppText variant="subheadMedium" color={theme.accent}>
-            {original ? 'Show as text' : 'Show original layout'}
+
+      {formatted && !images && hasRemoteImages(formatted) && (
+        <View style={[styles.notice, { backgroundColor: theme.primarySoft }]}>
+          <AppText variant="footnote" color={theme.primaryText} style={styles.flex}>
+            Images are hidden to protect your privacy.
           </AppText>
-        </Pressable>
+          <Pressable accessibilityRole="button" hitSlop={12} onPress={() => setImages(true)}>
+            <AppText variant="subheadMedium" color={theme.accent}>
+              Load images
+            </AppText>
+          </Pressable>
+        </View>
       )}
+
+      {formatted ? (
+        <EmailFrame html={formatted} images={images} onLink={setLink} />
+      ) : (
+        <ScrollView style={{ backgroundColor: theme.surface }} contentContainerStyle={styles.text}>
+          <AppText selectable>
+            {text
+              ? splitLinks(text).map((part, index) =>
+                  'text' in part ? (
+                    part.text
+                  ) : (
+                    <Text
+                      key={index}
+                      accessibilityRole="link"
+                      onPress={() => setLink(part.link)}
+                      style={{ fontFamily: fonts.semibold, color: theme.accent }}>
+                      {`${part.site} ↗`}
+                    </Text>
+                  ),
+                )
+              : '(no text)'}
+          </AppText>
+        </ScrollView>
+      )}
+
+      <LinkSheet url={link} onClose={() => setLink(null)} />
     </View>
   );
 }
 
-/**
- * Links never open inside the email. The user sees the real address first, which also
- * stops an email from opening a page by itself.
- */
-function openOutside({ url }: WebViewNavigation): boolean {
-  // the email itself
-  if (url.startsWith('about:') || url.startsWith('data:')) return true;
-  if (/^(https?|mailto):/i.test(url)) {
-    NativeAlert.alert('Open this link?', url.slice(0, 300), [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Open', onPress: () => void Linking.openURL(url) },
-    ]);
-  }
-  return false;
+function Tab({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[
+        styles.tab,
+        selected && { backgroundColor: theme.surface, borderColor: theme.border },
+      ]}>
+      <AppText variant="subheadMedium" color={selected ? theme.text : theme.muted}>
+        {label}
+      </AppText>
+    </Pressable>
+  );
 }
 
 const styles = StyleSheet.create({
-  body: { gap: 10 },
-  frame: { overflow: 'hidden', borderRadius: 8, borderWidth: 1, backgroundColor: '#ffffff' },
+  flex: { flex: 1 },
+  switchArea: { paddingHorizontal: 16, paddingBottom: 12 },
+  switch: { flexDirection: 'row', gap: 3, borderRadius: 10, padding: 3 },
+  tab: {
+    flex: 1,
+    alignItems: 'center',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    paddingVertical: 6,
+  },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
+  text: { padding: 16 },
 });
