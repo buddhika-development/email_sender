@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, false, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -23,6 +23,8 @@ class User(Base):
     picture: Mapped[str | None] = mapped_column(Text)
     # the AI service the user chose; empty until they choose one
     ai_provider: Mapped[str | None] = mapped_column(String(32))
+    # off until the user asks for it: sorting sends email text to the AI service
+    ai_sorting_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     google_account: Mapped["GoogleAccount | None"] = relationship(
@@ -46,3 +48,27 @@ class GoogleAccount(Base):
     )
 
     user: Mapped[User] = relationship(back_populates="google_account")
+
+
+class ThreadLabel(Base):
+    """What the AI said about one conversation of one user.
+
+    Gmail thread IDs only mean something within one mailbox, so the user is part of the key.
+    """
+
+    __tablename__ = "thread_labels"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    thread_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    # the newest message when the thread was labelled; a newer one makes the label stale
+    last_message_id: Mapped[str] = mapped_column(String(32))
+    category: Mapped[str] = mapped_column(String(32))
+    is_important: Mapped[bool] = mapped_column(Boolean)
+    # the AI service that labelled it
+    provider: Mapped[str] = mapped_column(String(32))
+    # made when the user opens the thread. Encrypted, because it holds text of the email
+    key_info_encrypted: Mapped[str | None] = mapped_column(Text)
+    key_info_message_id: Mapped[str | None] = mapped_column(String(32))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
