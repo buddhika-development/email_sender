@@ -1,0 +1,169 @@
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useRef, useState, type ComponentRef } from 'react';
+import { ActivityIndicator, FlatList, Keyboard, Pressable, RefreshControl, StyleSheet, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { AccountSheet } from '@/components/account-sheet';
+import { Icon } from '@/components/icon';
+import { ThreadRow, ThreadSkeleton } from '@/components/thread-row';
+import { Alert, AppText, Avatar, Button, EmptyState } from '@/components/ui';
+import { fonts, useTheme } from '@/constants/theme';
+import { useAuth } from '@/lib/auth-context';
+import { initials } from '@/lib/format';
+import { useThreads } from '@/lib/use-threads';
+
+export default function InboxScreen() {
+  const theme = useTheme();
+  const { user, signOut } = useAuth();
+  const [input, setInput] = useState('');
+  const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [account, setAccount] = useState(false);
+  const search = useRef<ComponentRef<typeof TextInput>>(null);
+  const { threads, nextPage, loading, refreshing, loadingMore, error, load, refresh, retry, loadMore } =
+    useThreads(query);
+
+  // also runs when coming back from a conversation, which looks for new mail
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+
+  function clearSearch() {
+    setInput('');
+    setQuery('');
+  }
+
+  function cancelSearch() {
+    clearSearch();
+    setSearching(false);
+    search.current?.blur();
+    Keyboard.dismiss();
+  }
+
+  if (!user) return null;
+
+  function empty() {
+    if (loading) return <ThreadSkeleton />;
+    if (error) {
+      return (
+        <EmptyState
+          icon="alert"
+          danger
+          title="Could not load your mail"
+          message={error}
+          action={{ label: 'Try again', icon: 'undo', onPress: retry }}
+        />
+      );
+    }
+    return (
+      <EmptyState
+        icon="search"
+        title="No messages found"
+        message={query ? `Nothing matches “${query}”.` : 'Your inbox is empty.'}
+        action={query ? { label: 'Clear search', icon: 'x', onPress: cancelSearch } : undefined}
+      />
+    );
+  }
+
+  return (
+    <SafeAreaView style={[styles.flex, { backgroundColor: theme.surface }]} edges={['top', 'left', 'right']}>
+      <View style={[styles.header, { borderBottomColor: theme.border }]}>
+        <View style={styles.titleRow}>
+          <AppText variant="largeTitle">{query ? 'Search results' : 'Inbox'}</AppText>
+          <Pressable accessibilityRole="button" accessibilityLabel="Account" onPress={() => setAccount(true)}>
+            <Avatar initials={initials(user.name || user.email)} size={44} />
+          </Pressable>
+        </View>
+        <View style={styles.searchRow}>
+          <View style={[styles.searchField, { backgroundColor: theme.subtle }]}>
+            <Icon name="search" color={theme.muted} />
+            <TextInput
+              ref={search}
+              value={input}
+              onChangeText={(value) => {
+                setInput(value);
+                if (!value) setQuery('');
+              }}
+              onFocus={() => setSearching(true)}
+              onSubmitEditing={() => setQuery(input.trim())}
+              returnKeyType="search"
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="Search your inbox"
+              placeholderTextColor={theme.muted}
+              accessibilityLabel="Search your inbox"
+              style={[styles.searchInput, { color: theme.text }]}
+            />
+            {input !== '' && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={12} onPress={clearSearch}>
+                <Icon name="x" color={theme.muted} />
+              </Pressable>
+            )}
+          </View>
+          {(searching || query !== '') && (
+            <Pressable accessibilityRole="button" hitSlop={12} onPress={cancelSearch}>
+              <AppText variant="subheadMedium" color={theme.accent}>
+                Cancel
+              </AppText>
+            </Pressable>
+          )}
+        </View>
+      </View>
+
+      <FlatList
+        data={threads}
+        keyExtractor={(thread) => thread.id}
+        renderItem={({ item }) => (
+          <ThreadRow thread={item} onPress={() => router.push({ pathname: '/thread/[id]', params: { id: item.id } })} />
+        )}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={styles.list}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.muted} />}
+        // after a failure, wait for the user instead of asking again and again
+        onEndReached={() => !error && void loadMore()}
+        onEndReachedThreshold={0.5}
+        ListHeaderComponent={
+          error && threads.length > 0 ? (
+            <View style={styles.pad}>
+              <Alert>{error}</Alert>
+            </View>
+          ) : undefined
+        }
+        ListEmptyComponent={empty()}
+        ListFooterComponent={
+          loadingMore ? (
+            <ActivityIndicator style={styles.pad} color={theme.muted} />
+          ) : nextPage && threads.length > 0 ? (
+            <View style={styles.pad}>
+              <Button kind="secondary" label="Load more" onPress={loadMore} height={44} />
+            </View>
+          ) : undefined
+        }
+      />
+
+      <AccountSheet
+        user={user}
+        visible={account}
+        onClose={() => setAccount(false)}
+        onSignOut={() => {
+          setAccount(false);
+          void signOut();
+        }}
+      />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  header: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12, gap: 12, borderBottomWidth: 1 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  searchField: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, borderRadius: 12, paddingHorizontal: 12 },
+  searchInput: { flex: 1, minWidth: 0, fontFamily: fonts.regular, fontSize: 16, paddingVertical: 8 },
+  list: { flexGrow: 1, paddingBottom: 24 },
+  pad: { padding: 12 },
+});
