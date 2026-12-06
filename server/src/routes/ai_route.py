@@ -1,9 +1,10 @@
-"""The user's AI settings: which service to use, and whether it may sort the inbox."""
+"""The user's AI settings, and the keys for voice typing."""
 from flask import Blueprint, request
 
 from src.extension import db_session
 from src.libs.mobile_auth import current_user_id
 from src.libs.response.response_types import SUCCESS
+from src.services import voice
 from src.services.database.models import User
 from src.services.llms import registry
 
@@ -25,6 +26,7 @@ def _providers_data(user: User) -> dict:
         # may be missing from the list above, if it is no longer set up
         "selected": registry.selected_id(user.ai_provider),
         "sorting_enabled": user.ai_sorting_enabled,
+        "voice_available": voice.is_available(),
     }
 
 
@@ -81,3 +83,33 @@ def save_sorting_route():
     user.ai_sorting_enabled = enabled
     db_session.commit()
     return SUCCESS("Setting saved", [_providers_data(user)])
+
+
+@ai_bp.route('/voice/session', methods=['POST'])
+def start_voice_route():
+    """A short-lived key for one recording. The audio goes from the app straight to OpenAI."""
+    user = _current_user()
+    if user is None:
+        return _error("Please sign in again.", 401)
+    # only real JSON requests are accepted, which other websites cannot send with the user's cookie
+    if not request.is_json:
+        return _error("Send a JSON request.", 400)
+    try:
+        session = voice.start(user.id)
+    except voice.VoiceError as error:
+        return _error(str(error), error.status)
+    return SUCCESS("Voice ready", [session])
+
+
+@ai_bp.route('/voice/finish', methods=['POST'])
+def finish_voice_route():
+    """The recording is over, so the time it did not use is given back."""
+    user = _current_user()
+    if user is None:
+        return _error("Please sign in again.", 401)
+    payload = request.get_json(silent=True)
+    session_id = payload.get('session_id') if isinstance(payload, dict) else None
+    if not isinstance(session_id, str) or len(session_id) != 32:
+        return _error("This recording was not found.", 400)
+    voice.finish(user.id, session_id)
+    return SUCCESS("Voice finished", [{}])

@@ -28,8 +28,10 @@ def create_app():
     from src.routes.auth_route import auth_bp
     from src.routes.gmail_route import gmail_bp
     from src.routes.ai_route import ai_bp
+    from src.routes.categories_route import categories_bp
 
     app.register_blueprint(ai_bp, url_prefix='/api/ai')
+    app.register_blueprint(categories_bp, url_prefix='/api/ai')
     app.register_blueprint(health_bp, url_prefix='/api/health')
     app.register_blueprint(auth_bp, url_prefix='/api/auth')
     app.register_blueprint(gmail_bp, url_prefix='/api/gmail')

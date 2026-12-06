@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, false, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint, false, func, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -48,6 +48,36 @@ class GoogleAccount(Base):
     )
 
     user: Mapped[User] = relationship(back_populates="google_account")
+
+
+class CustomCategory(Base):
+    """A category the user made, with the rule the AI follows to pick it."""
+
+    __tablename__ = "custom_categories"
+    __table_args__ = (UniqueConstraint("user_id", "slug"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # the short name used inside the app and in the AI's answer; it never changes
+    slug: Mapped[str] = mapped_column(String(24))
+    name: Mapped[str] = mapped_column(String(24))
+    criteria: Mapped[str] = mapped_column(Text)
+    # one of the colour names in services/categories.py
+    color: Mapped[str] = mapped_column(String(16))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class DisabledCategory(Base):
+    """A built-in category the user switched off. Only the switched off ones are stored."""
+
+    __tablename__ = "disabled_categories"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(24), primary_key=True)
 
 
 class ThreadLabel(Base):

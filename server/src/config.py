@@ -14,6 +14,12 @@ class Config:
    OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
    OPENAI_WRITER_MODEL = os.getenv("OPENAI_WRITER_MODEL")
 
+   # voice typing, which also needs OPENAI_API_KEY
+   OPENAI_TRANSCRIBE_MODEL = os.getenv("OPENAI_TRANSCRIBE_MODEL") or "gpt-live-transcribe"
+   # how long one recording may be, and how much a user may record in a day
+   VOICE_MAX_SECONDS = int(os.getenv("VOICE_MAX_SECONDS") or 120)
+   VOICE_DAILY_SECONDS = int(os.getenv("VOICE_DAILY_SECONDS") or 1800)
+
    # DeepSeek configurations
    DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY")
    DEEPSEEK_WRITER_MODEL = os.getenv("DEEPSEEK_WRITER_MODEL", "deepseek-flash")

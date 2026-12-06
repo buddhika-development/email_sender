@@ -97,6 +97,36 @@ def acquire_lock(name: str, ttl: int) -> str | None:
         return token
 
 
+def add(key: str, amount: int, ttl: int) -> int | None:
+    """Adds to a counter that expires, and returns the new total. None if Redis cannot be used."""
+    try:
+        total = _client.incrby(key, amount)
+        # only the first call sets the expiry, so a busy counter still runs out
+        _client.expire(key, ttl, nx=True)
+        return total
+    except redis.RedisError as error:
+        _failed("count usage", error)
+        return None
+
+
+def put(key: str, value: str, ttl: int) -> bool:
+    try:
+        _client.set(key, value, ex=ttl)
+        return True
+    except redis.RedisError as error:
+        _failed("save a short-lived value", error)
+        return False
+
+
+def take(key: str) -> str | None:
+    """Reads a value and removes it in one step, so only one caller gets it."""
+    try:
+        return _client.getdel(key)
+    except redis.RedisError as error:
+        _failed("take a short-lived value", error)
+        return None
+
+
 def release_lock(name: str, token: str) -> None:
     try:
         # only our own: it may have expired and been taken by someone else

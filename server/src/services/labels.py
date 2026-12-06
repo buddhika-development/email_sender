@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from src.extension import db_session
 from src.libs.crypto import decrypt, encrypt
+from src.services.categories import Catalog
 from src.services.database.models import ThreadLabel
 
 logger = logging.getLogger(__name__)
@@ -21,22 +22,23 @@ def find(user_id: int, thread_ids: list[str]) -> dict[str, ThreadLabel]:
     return {row.thread_id: row for row in rows}
 
 
-def is_current(label: ThreadLabel | None, last_message_id: str | None) -> bool:
-    """False once a newer message has arrived."""
-    return label is not None and label.last_message_id == last_message_id
+def is_current(label: ThreadLabel | None, last_message_id: str | None, catalog: Catalog) -> bool:
+    """False once a newer message has arrived, or when the category is no longer in use."""
+    return label is not None and label.last_message_id == last_message_id and label.category in catalog.slugs
 
 
-def public(category: str, is_important: bool) -> dict:
-    return {"category": category, "is_important": is_important}
+def public(category: str, is_important: bool, catalog: Catalog) -> dict:
+    name, color = catalog.display(category)
+    return {"category": category, "category_name": name, "category_color": color, "is_important": is_important}
 
 
-def attach(rows: list[dict], saved: dict[str, ThreadLabel]) -> list[dict]:
+def attach(rows: list[dict], saved: dict[str, ThreadLabel], catalog: Catalog) -> list[dict]:
     """Copies of the inbox rows, each with its label or None. The cached rows stay as they are."""
     result = []
     for row in rows:
         label = saved.get(row["id"])
-        current = is_current(label, row.get("last_message_id"))
-        result.append({**row, "label": public(label.category, label.is_important) if current else None})
+        current = is_current(label, row.get("last_message_id"), catalog)
+        result.append({**row, "label": public(label.category, label.is_important, catalog) if current else None})
     return result
 
 
