@@ -33,7 +33,7 @@ export function TopBar({
   }
 
   const letters = initials(user.name || user.email);
-  const onSettings = usePathname() === "/settings";
+  const onSettings = usePathname().startsWith("/settings");
   const settingsLink = (
     <Link
       href="/settings"

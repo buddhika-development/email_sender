@@ -65,12 +65,12 @@ export function useSorting() {
             () =>
               streamLabels(
                 batch.map((item) => item.id),
-                ({ thread_id, category, is_important }) => {
+                ({ thread_id, ...label }) => {
                   const last_message_id = waiting.get(thread_id);
                   if (current !== run.current || last_message_id === undefined) return;
                   waiting.delete(thread_id);
                   current.done += 1;
-                  setLabels((all) => new Map(all).set(thread_id, { category, is_important, last_message_id }));
+                  setLabels((all) => new Map(all).set(thread_id, { ...label, last_message_id }));
                   setPending((ids) => without(ids, [thread_id]));
                   setProgress({ done: current.done, total: current.total });
                 },
@@ -146,6 +146,12 @@ export function useSorting() {
     setAttempt((count) => count + 1);
   }, []);
 
+  /** The labels of some categories were removed, so everything is asked for again. */
+  const reset = useCallback(() => {
+    stop();
+    setLabels(new Map());
+  }, [stop]);
+
   /** The user turned sorting off. */
   const turnOff = useCallback(() => {
     stop();
@@ -153,7 +159,7 @@ export function useSorting() {
     setLabels(new Map());
   }, [stop]);
 
-  return { enabled, labels, pending, progress, error, attempt, observe, retry, turnOff };
+  return { enabled, labels, pending, progress, error, attempt, observe, retry, reset, turnOff };
 }
 
 export type Sorting = ReturnType<typeof useSorting>;

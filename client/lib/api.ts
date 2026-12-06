@@ -4,10 +4,16 @@ export type User = {
   picture: string | null;
 };
 
-export type Category = "business" | "marketing" | "personal" | "professional" | "other";
+/** The colours of a user's own categories. Built-in categories have none. */
+export type CategoryColor = "teal" | "blue" | "violet";
 
-/** What the AI said about a conversation. */
-export type Label = { category: Category; is_important: boolean };
+/** What the AI said about a conversation. `category` is the slug of the category. */
+export type Label = {
+  category: string;
+  category_name: string;
+  category_color: CategoryColor | null;
+  is_important: boolean;
+};
 
 export type ThreadSummary = {
   id: string;
@@ -230,6 +236,8 @@ export type AiSettings = {
   selected: string;
   /** whether the inbox may be sorted, which sends email text to the service */
   sorting_enabled: boolean;
+  /** whether the server can turn speech into text */
+  voice_available: boolean;
 };
 
 export function getAiSettings(): Promise<AiSettings> {
@@ -250,4 +258,117 @@ export function saveSorting(enabled: boolean): Promise<AiSettings> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ enabled }),
   });
+}
+
+/** A short-lived key for one recording. The audio goes from the browser straight to OpenAI. */
+export type VoiceSession = {
+  client_secret: string;
+  url: string;
+  session_id: string;
+  max_seconds: number;
+};
+
+export function startVoice(): Promise<VoiceSession> {
+  return request<VoiceSession>("/api/ai/voice/session", post({}));
+}
+
+/** Gives back the voice time a recording did not use. */
+export async function finishVoice(sessionId: string): Promise<void> {
+  // keepalive: it still arrives when the page is being closed
+  await request("/api/ai/voice/finish", { ...post({ session_id: sessionId }), keepalive: true });
+}
+
+/** `check`: the address was worked out from spoken words, so it may be wrong. */
+export type Recipient = { address: string; check: boolean };
+
+/** An address from the user's own mail that matches a name. */
+export type Contact = { name: string; address: string; date: number; written_to: boolean };
+
+export type EmailDraftEvent = {
+  subject?: string;
+  recipients?: Recipient[];
+  /** given with `suggestions` when the request only names a person */
+  name?: string;
+  suggestions?: Contact[];
+  content?: string;
+};
+
+/** Asks the AI for a new email. The subject and recipients arrive before the text. */
+export async function streamEmailDraft(
+  params: {
+    instructions: string;
+    tone: Tone;
+    subject: string;
+    draft: string;
+    has_recipient: boolean;
+    spoken: boolean;
+    provider: string;
+  },
+  onEvent: (event: EmailDraftEvent) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const response = await fetch("/api/gmail/compose/draft", post(params, signal));
+  if (!response.ok || !response.body) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(body?.message ?? "Could not reach the server.", response.status);
+  }
+  await readEvents<EmailDraftEvent>(response.body, onEvent, "The email was cut off. Try again.");
+}
+
+export async function sendEmail(email: { to: string[]; subject: string; body: string }): Promise<void> {
+  await request("/api/gmail/send", post(email));
+}
+
+export type BuiltInCategory = {
+  slug: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  /** how many sorted emails have this label */
+  emails: number;
+};
+
+export type OwnCategory = {
+  slug: string;
+  name: string;
+  criteria: string;
+  color: CategoryColor;
+  enabled: boolean;
+  emails: number;
+};
+
+export type Categories = {
+  built_in: BuiltInCategory[];
+  /** always on */
+  other: { slug: string; name: string; description: string; emails: number };
+  own: OwnCategory[];
+  limits: { max_custom: number; max_name: number; max_slug: number; min_criteria: number; max_criteria: number };
+};
+
+export function getCategories(): Promise<Categories> {
+  return requestOnce<Categories>("/api/ai/categories");
+}
+
+function send(method: "PUT" | "POST", body: unknown): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+/** `cleared` is how many sorted emails lost their label and will be sorted again. */
+export function switchBuiltIn(slug: string, enabled: boolean): Promise<Categories & { cleared: number }> {
+  return request(`/api/ai/categories/defaults/${encodeURIComponent(slug)}`, send("PUT", { enabled }));
+}
+
+export function createCategory(category: { name: string; slug: string; criteria: string }): Promise<{ category: OwnCategory }> {
+  return request("/api/ai/categories", send("POST", category));
+}
+
+export function updateCategory(
+  slug: string,
+  changes: Partial<{ name: string; criteria: string; enabled: boolean }>,
+): Promise<{ category: OwnCategory; cleared: number }> {
+  return request(`/api/ai/categories/${encodeURIComponent(slug)}`, send("PUT", changes));
+}
+
+export function removeCategory(slug: string): Promise<{ cleared: number }> {
+  return request(`/api/ai/categories/${encodeURIComponent(slug)}`, { method: "DELETE" });
 }

@@ -7,6 +7,7 @@ import { primaryButton, secondaryButton } from "@/components/ui";
 
 /** The last question before an email leaves. Escape means "keep editing". */
 export function SendDialog({
+  title,
   recipient,
   subject,
   from,
@@ -14,6 +15,7 @@ export function SendDialog({
   onCancel,
   onConfirm,
 }: {
+  title: string;
   recipient: string;
   subject: string;
   from: string;
@@ -44,7 +46,7 @@ export function SendDialog({
       className="m-auto w-[calc(100%-2rem)] max-w-115 rounded-2xl bg-surface p-6 text-ink shadow-2xl backdrop:bg-black/45"
     >
       <h2 id="send-title" className="text-xl font-semibold">
-        Send this reply?
+        {title}
       </h2>
       <div className="my-4 flex flex-col gap-1.5 rounded-[10px] bg-subtle p-3.5 text-[13px] break-words">
         <p className="font-medium">To: {recipient}</p>

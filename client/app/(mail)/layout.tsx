@@ -1,19 +1,20 @@
 "use client";
 
+import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { Icon } from "@/components/icon";
 import { ThreadList } from "@/components/thread-list";
 import { TopBar } from "@/components/top-bar";
-import { Alert, EmptyState, secondaryButton } from "@/components/ui";
+import { Alert, EmptyState, primaryButton, secondaryButton } from "@/components/ui";
 import { getCurrentUser, logout, type User } from "@/lib/api";
-import { MailContext, type SavedReply } from "@/lib/mail-context";
+import { MailContext, type SavedEmail, type SavedReply } from "@/lib/mail-context";
 import { useSorting } from "@/lib/use-sorting";
 
 /**
  * Shared by all mail pages: the sign-in check, the top bar and the inbox list.
- * Wide screens show the list beside the open conversation, phones show one of them.
+ * Wide screens show the list beside the open conversation or new email, phones show one of them.
  * The settings page uses the whole width.
  */
 export default function MailLayout({ children }: { children: React.ReactNode }) {
@@ -21,7 +22,11 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
   const pathname = usePathname();
   const { threadId } = useParams<{ threadId?: string }>();
   const settings = pathname === "/settings";
+  const composing = pathname === "/compose";
+  // a conversation or a new email fills a phone's screen
+  const reading = Boolean(threadId) || composing;
   const [drafts] = useState(() => new Map<string, SavedReply>());
+  const [emails] = useState(() => new Map<"new", SavedEmail>());
   const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -79,7 +84,7 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
   }
 
   return (
-    <MailContext.Provider value={{ user, refreshInbox, drafts, sorting }}>
+    <MailContext.Provider value={{ user, refreshInbox, drafts, emails, sorting }}>
       <div className="flex h-dvh flex-col">
         <TopBar
           user={user}
@@ -90,7 +95,7 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
             if (settings && next) router.push("/inbox");
           }}
           onSignOut={signOut}
-          className={threadId ? "max-md:hidden" : ""}
+          className={reading ? "max-md:hidden" : ""}
         />
         {error && (
           <div className="px-4 py-2">
@@ -102,18 +107,20 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
             aria-label="Conversations"
             // hidden, not removed, on the settings page, so the list is not loaded again
             className={`w-full flex-col overflow-y-auto bg-surface md:w-80 md:shrink-0 md:border-r md:border-line lg:w-95 ${
-              settings ? "hidden" : threadId ? "hidden md:flex" : "flex"
+              settings ? "hidden" : reading ? "hidden md:flex" : "flex"
             }`}
           >
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3.5">
               <h2 className="text-xl font-semibold">{query ? "Search results" : "Inbox"}</h2>
-              {sorting.progress && !query ? (
-                <span role="status" className="text-xs font-medium text-primary-text">
+              {sorting.progress && !query && (
+                <span role="status" className="ml-auto text-xs font-medium text-primary-text">
                   Sorting {sorting.progress.done} of {sorting.progress.total}…
                 </span>
-              ) : (
-                <span className="text-xs text-muted">Newest first</span>
               )}
+              <Link href="/compose" className={`${primaryButton} ${sorting.progress && !query ? "" : "ml-auto"}`}>
+                <Icon name="pencil" />
+                New email
+              </Link>
             </div>
             {sorting.error && !query && (
               <div role="alert" className="flex items-center gap-2 bg-danger-soft px-4 py-2 text-xs text-danger">
@@ -132,7 +139,7 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
               onClearSearch={() => setQuery("")}
             />
           </nav>
-          <main className={`min-w-0 flex-1 flex-col md:flex ${threadId || settings ? "flex" : "hidden"}`}>
+          <main className={`min-w-0 flex-1 flex-col md:flex ${reading || settings ? "flex" : "hidden"}`}>
             {children}
           </main>
         </div>

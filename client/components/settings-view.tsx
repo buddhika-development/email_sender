@@ -9,6 +9,7 @@ import { Alert, ghostButton, secondaryButton } from "@/components/ui";
 import { ApiError, saveAiProvider, saveSorting, type AiProvider } from "@/lib/api";
 import { useMail } from "@/lib/mail-context";
 import { useAiSettings } from "@/lib/use-ai-settings";
+import { useCategories } from "@/lib/use-categories";
 
 export function SettingsView() {
   const ai = useAiSettings();
@@ -22,6 +23,7 @@ export function SettingsView() {
         <h1 className="text-xl font-semibold">Settings</h1>
         <AiWriting ai={ai} />
         <InboxSorting ai={ai} />
+        <CategoriesCard />
       </div>
     </div>
   );
@@ -211,6 +213,55 @@ function InboxSorting({ ai }: { ai: Ai }) {
         the sender, subject and first part of each email as your inbox loads, and the latest messages of important and
         business conversations you open.
       </p>
+    </section>
+  );
+}
+
+/** A way into the page where the categories are managed, with what is set now. */
+function CategoriesCard() {
+  const { categories, failed, reload } = useCategories();
+
+  let summary = "Loading…";
+  let detail = "";
+  if (categories) {
+    const builtIn = categories.built_in.length + 1;
+    const on = categories.built_in.filter((item) => item.enabled).length + 1;
+    const own = categories.own.length;
+    summary = `${on === builtIn ? `${builtIn} built-in` : `${on} of ${builtIn} built-in on`}, ${own === 0 ? "none of your own" : `${own} of your own`}`;
+    detail = categories.own.some((item) => item.enabled)
+      ? "Your categories are checked first."
+      : "Built-in categories are used until you add your own.";
+  }
+
+  return (
+    <section
+      aria-labelledby="categories"
+      className="flex w-full flex-col gap-3.5 rounded-xl border border-line bg-surface p-6"
+    >
+      <div className="flex flex-col gap-1">
+        <h2 id="categories" className="font-semibold">
+          Categories
+        </h2>
+        <p className="text-[13px] text-muted">Choose which categories the AI sorts your inbox into, and add your own.</p>
+      </div>
+      {failed ? (
+        <Alert>Could not load your categories.</Alert>
+      ) : (
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">{summary}</p>
+            {detail && <p className="text-xs text-muted">{detail}</p>}
+          </div>
+          <Link href="/settings/categories" className={`${secondaryButton} shrink-0`}>
+            Manage categories
+          </Link>
+        </div>
+      )}
+      {failed && (
+        <button type="button" onClick={reload} className={`${secondaryButton} self-start`}>
+          Try again
+        </button>
+      )}
     </section>
   );
 }
