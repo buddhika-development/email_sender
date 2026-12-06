@@ -1,7 +1,7 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, FlatList, Keyboard, Pressable, RefreshControl, StyleSheet, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AccountSheet } from '@/components/account-sheet';
 import { Icon } from '@/components/icon';
@@ -16,6 +16,7 @@ import { useThreads } from '@/lib/use-threads';
 
 export default function InboxScreen() {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const { user, signOut } = useAuth();
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
@@ -166,6 +167,22 @@ export default function InboxScreen() {
         }
       />
 
+      {!searching && !query && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/compose')}
+          style={({ pressed }) => [
+            styles.compose,
+            { backgroundColor: theme.primary, bottom: insets.bottom + 16 },
+            pressed && styles.pressed,
+          ]}>
+          <Icon name="pencil" color={theme.onPrimary} />
+          <AppText variant="subheadMedium" color={theme.onPrimary}>
+            New email
+          </AppText>
+        </Pressable>
+      )}
+
       <AccountSheet
         user={user}
         visible={account}
@@ -190,6 +207,19 @@ const styles = StyleSheet.create({
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   searchField: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, borderRadius: 12, paddingHorizontal: 12 },
   searchInput: { flex: 1, minWidth: 0, fontFamily: fonts.regular, fontSize: 16, paddingVertical: 8 },
-  list: { flexGrow: 1, paddingBottom: 24 },
+  // room for the "New email" button below the last conversation
+  list: { flexGrow: 1, paddingBottom: 96 },
+  compose: {
+    position: 'absolute',
+    right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 52,
+    borderRadius: 26,
+    paddingHorizontal: 22,
+    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.25)',
+  },
+  pressed: { opacity: 0.8 },
   pad: { padding: 12 },
 });

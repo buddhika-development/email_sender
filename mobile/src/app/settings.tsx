@@ -7,6 +7,7 @@ import { Icon } from '@/components/icon';
 import { Alert, AppText, Button, IconButton } from '@/components/ui';
 import { useTheme } from '@/constants/theme';
 import { saveAiProvider, saveSorting, type AiProvider } from '@/lib/api';
+import { useCategories } from '@/lib/categories';
 import { useSorting } from '@/lib/sorting';
 import { useAiSettings } from '@/lib/use-ai-settings';
 
@@ -30,6 +31,7 @@ export default function SettingsScreen() {
       <ScrollView style={{ backgroundColor: theme.bg }} contentContainerStyle={styles.body}>
         <AiWriting ai={ai} />
         <InboxSorting ai={ai} />
+        <CategoriesSection />
       </ScrollView>
     </SafeAreaView>
   );
@@ -195,6 +197,55 @@ function InboxSorting({ ai }: { ai: Ai }) {
       </AppText>
       <AppText variant="footnote" color={theme.muted}>
         {`${receives} the sender, subject and first part of each email as your inbox loads, and the latest messages of important and business conversations you open.`}
+      </AppText>
+    </View>
+  );
+}
+
+/** A way into the screen where the categories are managed, with what is set now. */
+function CategoriesSection() {
+  const theme = useTheme();
+  const router = useRouter();
+  const { categories, failed, reload } = useCategories();
+
+  useFocusEffect(
+    useCallback(() => {
+      void reload();
+    }, [reload]),
+  );
+
+  let summary = failed ? 'Could not load your categories' : 'Loading…';
+  if (categories) {
+    const builtIn = categories.built_in.length + 1;
+    const on = categories.built_in.filter((item) => item.enabled).length + 1;
+    const own = categories.own.length;
+    summary = `${on === builtIn ? `${builtIn} built-in` : `${on} of ${builtIn} built-in on`}, ${own === 0 ? 'none of your own' : `${own} of your own`}`;
+  }
+
+  return (
+    <View style={styles.section}>
+      <AppText variant="bodyStrong" accessibilityRole="header">
+        Categories
+      </AppText>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityHint="Opens the categories"
+        onPress={() => router.push('/categories')}
+        style={({ pressed }) => [
+          styles.option,
+          { backgroundColor: theme.surface, borderColor: theme.borderStrong },
+          pressed && styles.faded,
+        ]}>
+        <View style={styles.flex}>
+          <AppText>Manage categories</AppText>
+          <AppText variant="footnote" color={theme.muted}>
+            {summary}
+          </AppText>
+        </View>
+        <Icon name="chevron" color={theme.muted} size={18} />
+      </Pressable>
+      <AppText variant="footnote" color={theme.muted}>
+        Choose which categories the AI sorts your inbox into, and add your own.
       </AppText>
     </View>
   );

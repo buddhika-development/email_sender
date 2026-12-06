@@ -21,6 +21,13 @@ const light = {
   dangerSoft: '#fef3f2',
   warning: '#92400e',
   warningSoft: '#fef3c7',
+  // the colours given to a user's own categories
+  tealSoft: '#ecfeff',
+  teal: '#0e7490',
+  blueSoft: '#eff6ff',
+  blue: '#1d4ed8',
+  violetSoft: '#f5f3ff',
+  violet: '#6d28d9',
 };
 
 export type Theme = typeof light;
@@ -45,6 +52,12 @@ const dark: Theme = {
   dangerSoft: '#321719',
   warning: '#fbbf24',
   warningSoft: '#3a2e12',
+  tealSoft: '#0c2a30',
+  teal: '#67e8f9',
+  blueSoft: '#14233f',
+  blue: '#93c5fd',
+  violetSoft: '#241b3f',
+  violet: '#c4b5fd',
 };
 
 export const fonts = {

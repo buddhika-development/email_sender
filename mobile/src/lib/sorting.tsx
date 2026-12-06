@@ -29,6 +29,8 @@ type Sorting = {
   attempt: number;
   observe: (threads: ThreadSummary[], sortingEnabled: boolean, sort: boolean) => void;
   retry: () => void;
+  /** the labels of some categories were removed, so everything is asked for again */
+  reset: () => void;
   turnOff: () => void;
 };
 
@@ -86,12 +88,12 @@ export function SortingProvider({ children }: { children: React.ReactNode }) {
           () =>
             streamLabels(
               batch.map((item) => item.id),
-              ({ thread_id, category, is_important }) => {
+              ({ thread_id, ...label }) => {
                 const last_message_id = waiting.get(thread_id);
                 if (current !== run.current || last_message_id === undefined) return;
                 waiting.delete(thread_id);
                 current.done += 1;
-                setLabels((all) => new Map(all).set(thread_id, { category, is_important, last_message_id }));
+                setLabels((all) => new Map(all).set(thread_id, { ...label, last_message_id }));
                 setPending((ids) => without(ids, [thread_id]));
                 setProgress({ done: current.done, total: current.total });
               },
@@ -165,6 +167,11 @@ export function SortingProvider({ children }: { children: React.ReactNode }) {
     setAttempt((count) => count + 1);
   }, []);
 
+  const reset = useCallback(() => {
+    stop();
+    setLabels(new Map());
+  }, [stop]);
+
   const turnOff = useCallback(() => {
     stop();
     setEnabled(false);
@@ -172,8 +179,8 @@ export function SortingProvider({ children }: { children: React.ReactNode }) {
   }, [stop]);
 
   const value = useMemo(
-    () => ({ enabled, labels, pending, progress, error, attempt, observe, retry, turnOff }),
-    [enabled, labels, pending, progress, error, attempt, observe, retry, turnOff],
+    () => ({ enabled, labels, pending, progress, error, attempt, observe, retry, reset, turnOff }),
+    [enabled, labels, pending, progress, error, attempt, observe, retry, reset, turnOff],
   );
 
   return <SortingContext.Provider value={value}>{children}</SortingContext.Provider>;

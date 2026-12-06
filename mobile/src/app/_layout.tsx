@@ -10,6 +10,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { EmptyState } from '@/components/ui';
 import { useTheme } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
+import { CategoriesProvider } from '@/lib/categories';
 import { SortingProvider } from '@/lib/sorting';
 
 void SplashScreen.preventAutoHideAsync();
@@ -21,7 +22,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <AuthProvider>
         <SortingProvider>
-          <Screens />
+          <CategoriesProvider>
+            <Screens />
+          </CategoriesProvider>
         </SortingProvider>
       </AuthProvider>
     </SafeAreaProvider>
@@ -48,7 +51,10 @@ function Screens() {
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="index" />
           <Stack.Screen name="thread/[id]" />
+          <Stack.Screen name="compose" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="settings" />
+          <Stack.Screen name="categories" />
+          <Stack.Screen name="category" />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="sign-in" />

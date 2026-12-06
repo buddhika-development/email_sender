@@ -69,6 +69,12 @@ computer. The server therefore needs a public HTTPS address, for example from a 
 
 The web app keeps working with its own `GOOGLE_REDIRECT_URI`.
 
+## Voice typing
+
+The microphone needs `OPENAI_API_KEY` on the server (see `server/README.md`). After
+pulling this change, run `npm install` and restart Expo with `npx expo start --clear`.
+In a web browser the mobile app has no microphone button.
+
 ## How sign-in works
 
 1. The app opens `/api/auth/google/login?client=mobile` in the browser.
@@ -80,9 +86,9 @@ The web app keeps working with its own `GOOGLE_REDIRECT_URI`.
 
 | Folder | Contents |
 |---|---|
-| `src/app` | Screens: sign in, inbox, conversation |
-| `src/components` | Reply composer, message card, thread row and shared parts |
-| `src/lib` | Server calls, sign-in state, date and name helpers |
+| `src/app` | Screens: sign in, inbox, conversation, new email |
+| `src/components` | Reply and new email composers, voice sheet, message card, shared parts |
+| `src/lib` | Server calls, sign-in state, voice typing, date and name helpers |
 | `src/constants` | Colours and fonts from the Figma design |
 
 ## Checks

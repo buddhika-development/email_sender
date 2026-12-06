@@ -8,10 +8,16 @@ export type User = {
   picture: string | null;
 };
 
-export type Category = 'business' | 'marketing' | 'personal' | 'professional' | 'other';
+/** The colours of a user's own categories. Built-in categories have none. */
+export type CategoryColor = 'teal' | 'blue' | 'violet';
 
-/** What the AI said about a conversation. */
-export type Label = { category: Category; is_important: boolean };
+/** What the AI said about a conversation. `category` is the slug of the category. */
+export type Label = {
+  category: string;
+  category_name: string;
+  category_color: CategoryColor | null;
+  is_important: boolean;
+};
 
 export type ThreadSummary = {
   id: string;
@@ -89,7 +95,12 @@ function failure(body: { message?: string } | null, status: number): ApiError {
 }
 
 /** Calls Flask and returns the first item of its `data` list. */
-async function request<T>(path: string, payload?: unknown, method?: 'PUT', timeout = TIMEOUT): Promise<T> {
+async function request<T>(
+  path: string,
+  payload?: unknown,
+  method?: 'PUT' | 'DELETE',
+  timeout = TIMEOUT,
+): Promise<T> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), timeout);
   let response: Response;
@@ -143,6 +154,8 @@ export type AiSettings = {
   selected: string;
   /** whether the inbox may be sorted, which sends email text to the service */
   sorting_enabled: boolean;
+  /** whether the server can turn speech into text */
+  voice_available: boolean;
 };
 
 export const getAiSettings = () => request<AiSettings>('/api/ai/providers');
@@ -151,6 +164,47 @@ export const saveAiProvider = (provider: string) =>
   request<AiSettings>('/api/ai/preference', { provider }, 'PUT');
 
 export const saveSorting = (enabled: boolean) => request<AiSettings>('/api/ai/sorting', { enabled }, 'PUT');
+
+export type BuiltInCategory = {
+  slug: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  /** how many sorted emails have this label */
+  emails: number;
+};
+
+export type OwnCategory = {
+  slug: string;
+  name: string;
+  criteria: string;
+  color: CategoryColor;
+  enabled: boolean;
+  emails: number;
+};
+
+export type Categories = {
+  built_in: BuiltInCategory[];
+  /** always on */
+  other: { slug: string; name: string; description: string; emails: number };
+  own: OwnCategory[];
+  limits: { max_custom: number; max_name: number; max_slug: number; min_criteria: number; max_criteria: number };
+};
+
+export const getCategories = () => request<Categories>('/api/ai/categories');
+
+/** `cleared` is how many sorted emails lost their label and will be sorted again. */
+export const switchBuiltIn = (slug: string, enabled: boolean) =>
+  request<Categories & { cleared: number }>(`/api/ai/categories/defaults/${encodeURIComponent(slug)}`, { enabled }, 'PUT');
+
+export const createCategory = (category: { name: string; slug: string; criteria: string }) =>
+  request<{ category: OwnCategory }>('/api/ai/categories', category);
+
+export const updateCategory = (slug: string, changes: Partial<{ name: string; criteria: string; enabled: boolean }>) =>
+  request<{ category: OwnCategory; cleared: number }>(`/api/ai/categories/${encodeURIComponent(slug)}`, changes, 'PUT');
+
+export const removeCategory = (slug: string) =>
+  request<{ cleared: number }>(`/api/ai/categories/${encodeURIComponent(slug)}`, {}, 'DELETE');
 
 /** Asks the AI for a reply and calls `onText` with each new piece as it arrives. */
 export async function streamDraft(
@@ -167,6 +221,56 @@ export async function streamDraft(
     'The reply was cut off. Try again.',
     signal,
   );
+}
+
+/** A short-lived key for one recording. The audio goes from the app straight to OpenAI. */
+export type VoiceSession = { client_secret: string; url: string; session_id: string; max_seconds: number };
+
+export const startVoice = () => request<VoiceSession>('/api/ai/voice/session', {});
+
+/** Gives back the voice time a recording did not use. */
+export const finishVoice = (sessionId: string) => request('/api/ai/voice/finish', { session_id: sessionId });
+
+/** `check`: the address was worked out from spoken words, so it may be wrong. */
+export type Recipient = { address: string; check: boolean };
+
+/** An address from the user's own mail that matches a name. */
+export type Contact = { name: string; address: string; date: number; written_to: boolean };
+
+export type EmailDraftEvent = {
+  subject?: string;
+  recipients?: Recipient[];
+  /** given with `suggestions` when the request only names a person */
+  name?: string;
+  suggestions?: Contact[];
+  content?: string;
+};
+
+/** Asks the AI for a new email. The subject and recipients arrive before the text. */
+export async function streamEmailDraft(
+  params: {
+    instructions: string;
+    tone: Tone;
+    subject: string;
+    draft: string;
+    has_recipient: boolean;
+    spoken: boolean;
+    provider: string;
+  },
+  onEvent: (event: EmailDraftEvent) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  await streamEvents<EmailDraftEvent>(
+    '/api/gmail/compose/draft',
+    params,
+    onEvent,
+    'The email was cut off. Try again.',
+    signal,
+  );
+}
+
+export async function sendEmail(email: { to: string[]; subject: string; body: string }): Promise<void> {
+  await request('/api/gmail/send', email);
 }
 
 /** Sorts up to 20 conversations and calls `onLabel` as soon as each one is known. */

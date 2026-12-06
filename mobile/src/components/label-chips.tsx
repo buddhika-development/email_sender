@@ -1,17 +1,10 @@
 import { StyleSheet, View } from 'react-native';
 
+import { CategoryChip } from '@/components/category-chip';
 import { Icon } from '@/components/icon';
 import { AppText } from '@/components/ui';
 import { fonts, useTheme } from '@/constants/theme';
-import type { Category, Label } from '@/lib/api';
-
-const NAMES: Record<Category, string> = {
-  business: 'Business',
-  marketing: 'Marketing',
-  personal: 'Personal',
-  professional: 'Professional',
-  other: 'Other',
-};
+import type { Label } from '@/lib/api';
 
 /** The category of a conversation, or a placeholder while it is being sorted. */
 export function LabelChips({ label }: { label: Label | null }) {
@@ -27,11 +20,7 @@ export function LabelChips({ label }: { label: Label | null }) {
           </AppText>
         </View>
       )}
-      <View style={[styles.chip, { backgroundColor: theme.subtle }]}>
-        <AppText style={styles.name} color={theme.muted}>
-          {NAMES[label.category]}
-        </AppText>
-      </View>
+      <CategoryChip name={label.category_name} color={label.category_color} />
     </View>
   );
 }

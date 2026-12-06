@@ -2,22 +2,29 @@ import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import {
+  ModeSwitch,
+  ProviderProblem,
+  RequestBox,
+  ToneChips,
+  type Mode,
+  type VoiceTarget,
+} from '@/components/ai-controls';
 import { BottomSheet } from '@/components/bottom-sheet';
-import { Icon } from '@/components/icon';
 import { Alert, AppText, Button, IconButton } from '@/components/ui';
+import { MicBlockedSheet, VoiceNotice, VoiceSheet } from '@/components/voice';
 import { fonts, useTheme } from '@/constants/theme';
 import { ApiError, sendReply, streamDraft, type Message, type Tone } from '@/lib/api';
 import { senderName } from '@/lib/format';
+import { appendText, insertText } from '@/lib/text';
 import { useAiSettings } from '@/lib/use-ai-settings';
+import { useCursor } from '@/lib/use-cursor';
+import { useVoice } from '@/lib/use-voice';
 
-export type Mode = 'manual' | 'ai';
+export type { Mode };
 
 const MAX_DRAFT = 20000;
-const TONES: { value: Tone; label: string }[] = [
-  { value: 'professional', label: 'Professional' },
-  { value: 'friendly', label: 'Friendly' },
-  { value: 'short', label: 'Short' },
-];
+const MAX_INSTRUCTIONS = 2000;
 
 /**
  * The full-screen reply. Both modes edit the same draft; only the confirmed Send sends it.
@@ -65,14 +72,31 @@ export function ReplyComposer({
   const busy = generating || sending;
 
   const { settings, provider, failed, reload } = useAiSettings();
-  // asked again each time the AI reply is shown, for example after visiting Settings
+  // asked again each time the reply is shown, for example after visiting Settings
   useEffect(() => {
-    if (visible && ai) void reload();
+    if (visible) void reload();
   }, [visible, ai, reload]);
+
+  const cursor = useCursor();
+  const voice = useVoice<VoiceTarget>((target, text) => {
+    if (target === 'request') {
+      setInstructions((current) => appendText(current, text, MAX_INSTRUCTIONS));
+      return;
+    }
+    const at = cursor.take();
+    setDraft((current) => insertText(current, text, at?.start ?? current.length, at?.end ?? current.length, MAX_DRAFT));
+  });
+  // gone once the day's voice time is used up
+  const mic = voice.supported && Boolean(settings?.voice_available) && !voice.limit;
+  const recording = voice.active !== null;
+  const blocked = voice.problem?.blocked ? voice.problem : null;
+  const notice = voice.problem && !voice.problem.blocked ? voice.problem : null;
 
   function close() {
     if (sending) return;
-    if (confirming) setConfirming(false);
+    if (recording) voice.cancel();
+    else if (blocked) voice.dismiss();
+    else if (confirming) setConfirming(false);
     else onClose();
   }
 
@@ -85,6 +109,7 @@ export function ReplyComposer({
     setError(null);
 
     let written = '';
+    cursor.take();
     try {
       await streamDraft(
         threadId,
@@ -145,28 +170,7 @@ export function ReplyComposer({
           </View>
 
           <View style={[styles.modes, { borderBottomColor: theme.border }]}>
-            <View style={[styles.segments, { backgroundColor: theme.subtle }]}>
-              {(['manual', 'ai'] as const).map((option) => {
-                const on = mode === option;
-                return (
-                  <Pressable
-                    key={option}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on }}
-                    onPress={() => onModeChange(option)}
-                    style={[styles.segment, on && { backgroundColor: theme.isDark ? theme.borderStrong : theme.surface }]}>
-                    <Icon
-                      name={option === 'manual' ? 'pencil' : 'sparkles'}
-                      color={on ? theme.accent : theme.muted}
-                      size={15}
-                    />
-                    <AppText variant="subheadMedium" color={on ? theme.text : theme.muted}>
-                      {option === 'manual' ? 'Write myself' : 'Generate with AI'}
-                    </AppText>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <ModeSwitch mode={mode} onChange={onModeChange} />
             <View style={styles.to}>
               <AppText variant="footnote" color={theme.muted}>
                 To
@@ -181,49 +185,25 @@ export function ReplyComposer({
 
           {ai && (
             <View style={[styles.aiPanel, { backgroundColor: theme.primarySoft }]}>
-              <View style={[styles.instructions, { backgroundColor: theme.surface, borderColor: theme.borderStrong }]}>
-                <Icon name="sparkles" color={theme.accent} />
-                <TextInput
-                  value={instructions}
-                  onChangeText={setInstructions}
-                  multiline
-                  maxLength={2000}
-                  editable={!generating}
-                  accessibilityLabel="Instructions for the AI"
-                  placeholder={
-                    draft
-                      ? 'What should change? For example: make it shorter'
+              <RequestBox
+                value={instructions}
+                onChange={setInstructions}
+                editable={!busy}
+                onMic={mic ? () => void voice.start('request') : undefined}
+                placeholder={
+                  draft
+                    ? mic
+                      ? 'What should change? Type it or tap the mic'
+                      : 'What should change? For example: make it shorter'
+                    : mic
+                      ? 'What should the reply say? Type it or tap the mic'
                       : 'What should the reply say? For example: accept and suggest Tuesday'
-                  }
-                  placeholderTextColor={theme.muted}
-                  style={[styles.instructionsInput, { color: theme.text }]}
-                />
-              </View>
-              <View style={styles.tones}>
-                {TONES.map((option) => {
-                  const on = tone === option.value;
-                  return (
-                    <Pressable
-                      key={option.value}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: on, disabled: generating }}
-                      disabled={generating}
-                      onPress={() => setTone(option.value)}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: on ? theme.primary : theme.surface,
-                          borderColor: on ? theme.primary : theme.borderStrong,
-                        },
-                        generating && styles.faded,
-                      ]}>
-                      <AppText variant="subheadMedium" color={on ? theme.onPrimary : theme.text}>
-                        {option.label}
-                      </AppText>
-                    </Pressable>
-                  );
-                })}
-              </View>
+                }
+              />
+              {notice?.target === 'request' && (
+                <VoiceNotice problem={notice} onRetry={() => void voice.start('request')} />
+              )}
+              <ToneChips tone={tone} onChange={setTone} disabled={generating} />
               {generating ? (
                 <Button kind="secondary" label="Stop" icon="stop" onPress={() => abort.current?.abort()} height={46} />
               ) : (
@@ -235,30 +215,20 @@ export function ReplyComposer({
                   height={46}
                 />
               )}
-              {settings && !provider && (
-                <>
-                  <Alert>
-                    {settings.providers.length
-                      ? 'The AI service you chose is not available. Choose another one in Settings.'
-                      : 'AI writing is not set up on the server.'}
-                  </Alert>
-                  {settings.providers.length > 0 && (
-                    <Button kind="secondary" label="Open Settings" onPress={onOpenSettings} height={46} />
-                  )}
-                </>
-              )}
-              {!settings && failed && (
-                <>
-                  <Alert>Could not load the AI services.</Alert>
-                  <Button kind="secondary" label="Try again" icon="undo" onPress={reload} height={46} />
-                </>
-              )}
+              <ProviderProblem
+                settings={settings}
+                provider={provider}
+                failed={failed}
+                reload={reload}
+                onOpenSettings={onOpenSettings}
+              />
             </View>
           )}
 
           <TextInput
             value={draft}
             onChangeText={setDraft}
+            {...cursor.props}
             multiline
             maxLength={MAX_DRAFT}
             editable={!busy}
@@ -267,6 +237,24 @@ export function ReplyComposer({
             placeholderTextColor={theme.muted}
             style={[styles.editor, { color: theme.text }]}
           />
+
+          {!ai && mic && (
+            <View style={styles.dictate}>
+              <Button
+                kind="secondary"
+                label="Dictate"
+                icon="mic"
+                disabled={sending}
+                onPress={() => void voice.start('message')}
+                height={40}
+              />
+            </View>
+          )}
+          {notice?.target === 'message' && (
+            <View style={styles.error}>
+              <VoiceNotice problem={notice} onRetry={() => void voice.start('message')} />
+            </View>
+          )}
 
           {error && (
             <View style={styles.error}>
@@ -285,6 +273,7 @@ export function ReplyComposer({
                   onPress={() => {
                     setDraft(previousDraft);
                     setPreviousDraft(null);
+                    cursor.take();
                   }}
                 />
               )}
@@ -311,7 +300,7 @@ export function ReplyComposer({
               <View style={styles.privacyBlock}>
                 <AppText variant="footnote" color={theme.muted} style={styles.privacy}>
                   {provider
-                    ? `This conversation is sent to ${provider.label} to write the draft.`
+                    ? `This conversation is sent to ${provider.label} to write the draft.${mic ? ' OpenAI turns voice into text.' : ''}`
                     : 'Nothing is sent to an AI service until you choose one.'}
                 </AppText>
                 {provider && (
@@ -325,6 +314,9 @@ export function ReplyComposer({
             )}
           </View>
         </KeyboardAvoidingView>
+
+        {voice.active && <VoiceSheet voice={voice.active} onDone={voice.done} onCancel={voice.cancel} />}
+        {blocked && <MicBlockedSheet message={blocked.message} onClose={voice.dismiss} />}
 
         {confirming && (
           <BottomSheet onClose={() => !sending && setConfirming(false)}>
@@ -349,20 +341,14 @@ export function ReplyComposer({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  faded: { opacity: 0.6 },
   nav: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 52, paddingLeft: 6, paddingRight: 16, borderBottomWidth: 1 },
   modes: { paddingHorizontal: 16, paddingVertical: 10, gap: 10, borderBottomWidth: 1 },
-  segments: { flexDirection: 'row', gap: 3, padding: 3, borderRadius: 11 },
-  segment: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 38, borderRadius: 9 },
   to: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   pill: { flexShrink: 1, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 3 },
   aiPanel: { paddingHorizontal: 16, paddingVertical: 14, gap: 12 },
-  instructions: { flexDirection: 'row', gap: 10, borderWidth: 1, borderRadius: 12, padding: 12 },
-  instructionsInput: { flex: 1, maxHeight: 96, padding: 0, fontFamily: fonts.regular, fontSize: 16, lineHeight: 22 },
-  tones: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { minHeight: 36, justifyContent: 'center', borderWidth: 1, borderRadius: 18, paddingHorizontal: 16 },
   editor: { flex: 1, minHeight: 64, padding: 16, textAlignVertical: 'top', fontFamily: fonts.regular, fontSize: 16, lineHeight: 24 },
   error: { paddingHorizontal: 16, paddingBottom: 8 },
+  dictate: { alignItems: 'flex-start', paddingHorizontal: 16, paddingBottom: 8 },
   footer: { paddingHorizontal: 16, paddingTop: 12, gap: 8, borderTopWidth: 1 },
   footerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   privacyBlock: { alignItems: 'center', gap: 4 },
