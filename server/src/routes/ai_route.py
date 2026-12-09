@@ -4,7 +4,8 @@ from flask import Blueprint, request
 from src.extension import db_session
 from src.libs.mobile_auth import current_user_id
 from src.libs.response.response_types import SUCCESS
-from src.services import voice
+from src.services import inbox_view, voice
+from src.services.categories import CategoryError
 from src.services.database.models import User
 from src.services.llms import registry
 
@@ -26,6 +27,7 @@ def _providers_data(user: User) -> dict:
         # may be missing from the list above, if it is no longer set up
         "selected": registry.selected_id(user.ai_provider),
         "sorting_enabled": user.ai_sorting_enabled,
+        "inbox_view": inbox_view.read(user),
         "voice_available": voice.is_available(),
     }
 
@@ -82,6 +84,21 @@ def save_sorting_route():
 
     user.ai_sorting_enabled = enabled
     db_session.commit()
+    return SUCCESS("Setting saved", [_providers_data(user)])
+
+
+@ai_bp.route('/inbox-view', methods=['PUT'])
+def save_inbox_view_route():
+    """What the inbox shows when it opens: all emails, or chosen categories and/or only important ones."""
+    user = _current_user()
+    if user is None:
+        return _error("Please sign in again.", 401)
+
+    try:
+        inbox_view.save(user, request.get_json(silent=True))
+    except CategoryError as error:
+        db_session.rollback()
+        return _error(str(error), error.status)
     return SUCCESS("Setting saved", [_providers_data(user)])
 
 

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint, false, func, true
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint, false, func, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -25,6 +25,8 @@ class User(Base):
     ai_provider: Mapped[str | None] = mapped_column(String(32))
     # off until the user asks for it: sorting sends email text to the AI service
     ai_sorting_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # what the inbox shows when it opens: {"categories": [slugs], "important": bool}; empty means all emails
+    inbox_view: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     google_account: Mapped["GoogleAccount | None"] = relationship(
