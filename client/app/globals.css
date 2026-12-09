@@ -18,6 +18,15 @@
   --success-soft: #ecfdf3;
   --danger: #b42318;
   --danger-soft: #fef3f2;
+  --warning: #92400e;
+  --warning-soft: #fef3c7;
+  /* the colours given to a user's own categories */
+  --teal-soft: #ecfeff;
+  --teal: #0e7490;
+  --blue-soft: #eff6ff;
+  --blue: #1d4ed8;
+  --violet-soft: #f5f3ff;
+  --violet: #6d28d9;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -37,6 +46,14 @@
     --success-soft: #0f2a1e;
     --danger: #f99189;
     --danger-soft: #321719;
+    --warning: #fbbf24;
+    --warning-soft: #3a2e12;
+    --teal-soft: #0c2a30;
+    --teal: #67e8f9;
+    --blue-soft: #14233f;
+    --blue: #93c5fd;
+    --violet-soft: #241b3f;
+    --violet: #c4b5fd;
   }
 }
 
@@ -56,6 +73,14 @@
   --color-success-soft: var(--success-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-teal-soft: var(--teal-soft);
+  --color-teal: var(--teal);
+  --color-blue-soft: var(--blue-soft);
+  --color-blue: var(--blue);
+  --color-violet-soft: var(--violet-soft);
+  --color-violet: var(--violet);
   --font-sans: var(--font-geist-sans), Arial, Helvetica, sans-serif;
   --font-mono: var(--font-geist-mono), monospace;
 }
@@ -78,5 +103,27 @@
 
   ::placeholder {
     color: var(--muted);
+  }
+}
+
+/* a row that joins a filtered list slides in; people who ask for less motion see it appear */
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.row-in {
+  animation: row-in 0.3s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row-in {
+    animation: none;
   }
 }

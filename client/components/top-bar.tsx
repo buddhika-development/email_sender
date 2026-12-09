@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 
 import { Icon } from "@/components/icon";
-import { Avatar, ghostButton, Logo } from "@/components/ui";
+import { Avatar, ghostButton, Logo, secondaryButton } from "@/components/ui";
 import type { User } from "@/lib/api";
 import { initials } from "@/lib/format";
 
@@ -32,6 +33,17 @@ export function TopBar({
   }
 
   const letters = initials(user.name || user.email);
+  const onSettings = usePathname().startsWith("/settings");
+  const settingsLink = (
+    <Link
+      href="/settings"
+      onClick={() => setMenuOpen(false)}
+      aria-current={onSettings ? "page" : undefined}
+      className={onSettings ? secondaryButton : `${ghostButton} hover:bg-subtle hover:text-ink`}
+    >
+      Settings
+    </Link>
+  );
 
   return (
     <header
@@ -69,6 +81,7 @@ export function TopBar({
           {user.name && <p className="truncate text-[13px] font-medium">{user.name}</p>}
           <p className="truncate text-xs text-muted">{user.email}</p>
         </div>
+        {settingsLink}
         <button type="button" onClick={onSignOut} className={ghostButton}>
           <Icon name="logout" />
           Sign out
@@ -89,6 +102,7 @@ export function TopBar({
         {menuOpen && (
           <div className="absolute top-11 right-0 z-30 flex w-64 flex-col gap-2 rounded-xl border border-line bg-surface p-3 shadow-lg">
             <p className="text-xs break-all text-muted">{user.email}</p>
+            {settingsLink}
             <button type="button" onClick={onSignOut} className={ghostButton}>
               <Icon name="logout" />
               Sign out

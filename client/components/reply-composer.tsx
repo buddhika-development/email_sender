@@ -1,22 +1,32 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import {
+  ModeSwitch,
+  ProviderProblem,
+  RequestBox,
+  ToneChips,
+  type Mode,
+  type VoiceTarget,
+} from "@/components/ai-controls";
 import { Icon } from "@/components/icon";
 import { SendDialog } from "@/components/send-dialog";
-import { Alert, ghostButton, primaryButton, secondaryButton } from "@/components/ui";
+import { Alert, ghostButton, primaryButton } from "@/components/ui";
+import { ListeningPanel, VoiceNotice } from "@/components/voice";
 import { ApiError, sendReply, streamDraft, type Message, type Tone } from "@/lib/api";
 import { senderName } from "@/lib/format";
+import { useMail } from "@/lib/mail-context";
+import { appendText, insertText } from "@/lib/text";
+import { useAiSettings } from "@/lib/use-ai-settings";
+import { useVoice } from "@/lib/use-voice";
 
-export type Mode = "manual" | "ai";
+export type { Mode };
 
 const MAX_DRAFT = 20000;
-const TONES: { value: Tone; label: string }[] = [
-  { value: "professional", label: "Professional" },
-  { value: "friendly", label: "Friendly" },
-  { value: "short", label: "Short" },
-];
+const MAX_INSTRUCTIONS = 2000;
 
 /** The reply box. Both modes edit the same draft; only the confirmed Send sends it. */
 export function ReplyComposer({
@@ -44,9 +54,11 @@ export function ReplyComposer({
   onSent: () => void;
 }) {
   const router = useRouter();
-  const [draft, setDraft] = useState("");
-  const [instructions, setInstructions] = useState("");
-  const [tone, setTone] = useState<Tone>("professional");
+  const { drafts } = useMail();
+  const [saved] = useState(() => drafts.get(threadId));
+  const [draft, setDraft] = useState(saved?.draft ?? "");
+  const [instructions, setInstructions] = useState(saved?.instructions ?? "");
+  const [tone, setTone] = useState<Tone>(saved?.tone ?? "professional");
   const [previousDraft, setPreviousDraft] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [sending, setSending] = useState(false);
@@ -59,8 +71,34 @@ export function ReplyComposer({
   useEffect(() => () => abort.current?.abort(), []);
 
   const ai = mode === "ai";
+  const { settings, provider, failed, reload } = useAiSettings();
   const confirming = confirmingId === message.id;
   const busy = generating || sending;
+
+  // where dictated words go in the reply; null means at the end
+  const cursor = useRef<[number, number] | null>(null);
+  const voice = useVoice<VoiceTarget>((target, text) => {
+    if (target === "request") {
+      setInstructions((current) => appendText(current, text, MAX_INSTRUCTIONS));
+      return;
+    }
+    const at = cursor.current;
+    setDraft((current) =>
+      insertText(current, text, at?.[0] ?? current.length, at?.[1] ?? current.length, MAX_DRAFT),
+    );
+    cursor.current = null;
+    setConfirmingId(null);
+    onEdit();
+  });
+  // gone once the day's voice time is used up
+  const mic = Boolean(settings?.voice_available) && !voice.limit;
+  const recording = voice.active !== null;
+  const dictating = voice.active?.target === "message" ? voice.active : null;
+
+  // kept so that visiting Settings does not lose the reply
+  useEffect(() => {
+    drafts.set(threadId, { draft, instructions, tone, mode });
+  }, [drafts, threadId, draft, instructions, tone, mode]);
 
   function showError(cause: unknown, fallback: string) {
     if (cause instanceof ApiError && cause.status === 401) router.replace("/login");
@@ -68,6 +106,7 @@ export function ReplyComposer({
   }
 
   async function generate() {
+    if (!provider) return;
     const before = draft;
     const controller = new AbortController();
     abort.current = controller;
@@ -77,10 +116,11 @@ export function ReplyComposer({
     onEdit();
 
     let written = "";
+    cursor.current = null;
     try {
       await streamDraft(
         threadId,
-        { message_id: message.id, instructions, tone, draft: before },
+        { message_id: message.id, instructions, tone, draft: before, provider: provider.id },
         (piece) => {
           written += piece;
           setDraft(written);
@@ -89,7 +129,11 @@ export function ReplyComposer({
       );
       setInstructions("");
     } catch (cause) {
-      if (!controller.signal.aborted) showError(cause, "Could not write the reply.");
+      if (!controller.signal.aborted) {
+        showError(cause, "Could not write the reply.");
+        // the service may have stopped being available
+        reload();
+      }
     } finally {
       // the old text can be brought back if the new text replaced it
       if (written) setPreviousDraft(before);
@@ -126,7 +170,10 @@ export function ReplyComposer({
       <div className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-3 md:hidden">
         <button
           type="button"
-          onClick={onClose}
+          onClick={() => {
+            voice.cancel();
+            onClose();
+          }}
           disabled={sending}
           aria-label="Back to the email"
           className="rounded-lg p-1.5"
@@ -150,82 +197,34 @@ export function ReplyComposer({
               {message.reply_to || "(no address)"}
             </span>
           </p>
-          <div role="group" aria-label="How to write" className="flex gap-0.5 rounded-[10px] bg-subtle p-1">
-            {(["manual", "ai"] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={mode === option}
-                onClick={() => onModeChange(option)}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium ${
-                  mode === option ? "bg-surface shadow-sm" : "text-muted"
-                }`}
-              >
-                <Icon
-                  name={option === "manual" ? "pencil" : "sparkles"}
-                  className={`size-3.5 ${mode === option ? "text-accent" : ""}`}
-                />
-                {option === "manual" ? "Write myself" : "Generate with AI"}
-              </button>
-            ))}
-          </div>
+          <ModeSwitch mode={mode} onChange={onModeChange} disabled={recording} />
         </div>
 
         {ai && (
           <div className="flex shrink-0 flex-col gap-2.5 bg-primary-soft p-4">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-              <textarea
-                value={instructions}
-                onChange={(event) => setInstructions(event.target.value)}
-                rows={1}
-                maxLength={2000}
-                disabled={generating}
-                aria-label="Instructions for the AI"
-                placeholder={
-                  draft
-                    ? "What should change? For example: make it shorter"
+            <RequestBox
+              value={instructions}
+              onChange={setInstructions}
+              placeholder={
+                draft
+                  ? mic
+                    ? "What should change? Type it or press the mic"
+                    : "What should change? For example: make it shorter"
+                  : mic
+                    ? "What should the reply say? Type it or press the mic"
                     : "What should the reply say? For example: accept and suggest Tuesday"
-                }
-                className="field-sizing-content max-h-32 min-h-10 min-w-0 resize-none rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm leading-5.5 sm:flex-1"
-              />
-              {generating ? (
-                <button type="button" onClick={() => abort.current?.abort()} className={secondaryButton}>
-                  <Icon name="stop" />
-                  Stop
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={generate}
-                  disabled={sending || !instructions.trim()}
-                  className={primaryButton}
-                >
-                  <Icon name="sparkles" />
-                  {draft ? "Update draft" : "Generate"}
-                </button>
-              )}
-            </div>
-            <div role="group" aria-label="Tone" className="flex flex-wrap items-center gap-2">
-              <span aria-hidden="true" className="text-[13px] font-medium text-muted">
-                Tone
-              </span>
-              {TONES.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={tone === option.value}
-                  disabled={generating}
-                  onClick={() => setTone(option.value)}
-                  className={`rounded-full border px-3 py-1 text-[13px] font-medium disabled:opacity-60 ${
-                    tone === option.value
-                      ? "border-primary bg-primary text-white"
-                      : "border-line-strong bg-surface"
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
+              }
+              action={draft ? "Update draft" : "Generate"}
+              canWrite={Boolean(provider && instructions.trim())}
+              generating={generating}
+              onWrite={generate}
+              onStop={() => abort.current?.abort()}
+              voice={voice}
+              mic={mic}
+              disabled={sending}
+            />
+            <ToneChips tone={tone} onChange={setTone} disabled={generating} />
+            <ProviderProblem settings={settings} provider={provider} failed={failed} reload={reload} />
           </div>
         )}
 
@@ -236,13 +235,27 @@ export function ReplyComposer({
             setConfirmingId(null);
             onEdit();
           }}
+          onBlur={(event) => {
+            cursor.current = [event.target.selectionStart, event.target.selectionEnd];
+          }}
           rows={9}
           maxLength={MAX_DRAFT}
-          readOnly={busy}
+          readOnly={busy || dictating !== null}
           aria-label="Your reply"
           placeholder={generating ? "Writing…" : "Write your reply"}
           className="block min-h-48 w-full flex-1 resize-y bg-transparent p-4 text-sm leading-6 -outline-offset-2 max-md:resize-none"
         />
+
+        {dictating && (
+          <div className="shrink-0 px-4 pb-3">
+            <ListeningPanel voice={dictating} onDone={voice.done} onCancel={voice.cancel} />
+          </div>
+        )}
+        {voice.problem?.target === "message" && (
+          <div className="shrink-0 px-4 pb-3">
+            <VoiceNotice problem={voice.problem} onRetry={() => voice.start("message")} />
+          </div>
+        )}
 
         {error && (
           <div className="shrink-0 px-4 pb-3">
@@ -260,12 +273,13 @@ export function ReplyComposer({
               <>
                 <button
                   type="button"
-                  disabled={sending}
                   onClick={() => {
                     setDraft(previousDraft);
                     setPreviousDraft(null);
                     setConfirmingId(null);
+                    cursor.current = null;
                   }}
+                  disabled={sending || recording}
                   className={ghostButton}
                 >
                   <Icon name="undo" />
@@ -278,15 +292,28 @@ export function ReplyComposer({
                 )}
               </>
             ) : (
-              <p className="text-xs text-muted">
-                {draft.length.toLocaleString("en-US")} / {MAX_DRAFT.toLocaleString("en-US")} characters
-              </p>
+              <>
+                {!ai && mic && (
+                  <button
+                    type="button"
+                    onClick={() => voice.start("message")}
+                    disabled={sending || recording}
+                    className={ghostButton}
+                  >
+                    <Icon name="mic" />
+                    Dictate
+                  </button>
+                )}
+                <p className="text-xs text-muted">
+                  {draft.length.toLocaleString("en-US")} / {MAX_DRAFT.toLocaleString("en-US")} characters
+                </p>
+              </>
             )}
           </div>
           <button
             type="button"
             onClick={() => setConfirmingId(message.id)}
-            disabled={busy || !draft.trim() || !message.reply_to}
+            disabled={busy || recording || !draft.trim() || !message.reply_to}
             className={`${primaryButton} ml-auto`}
           >
             <Icon name="send" />
@@ -295,16 +322,32 @@ export function ReplyComposer({
         </div>
       </div>
 
-      {ai && (
+      {recording ? (
         <p className="flex shrink-0 items-start gap-1.5 text-xs text-muted max-md:px-4 max-md:pb-3">
           <Icon name="shield" className="mt-0.5 size-3.5" />
-          This conversation is sent to DeepSeek to write the draft. Nothing is sent by email until you
-          confirm it.
+          Your voice is sent to OpenAI to turn it into text. This app does not keep the recording.
+        </p>
+      ) : ai && (provider || (settings && settings.providers.length > 0)) && (
+        <p className="flex shrink-0 items-start gap-1.5 text-xs text-muted max-md:px-4 max-md:pb-3">
+          <Icon name="shield" className="mt-0.5 size-3.5" />
+          {provider ? (
+            <span>
+              This conversation is sent to {provider.label} to write the draft.{" "}
+              {mic && "Voice is turned into text by OpenAI. "}Nothing is sent by email until
+              you confirm it.{" "}
+              <Link href="/settings" className="text-accent underline">
+                Change in Settings
+              </Link>
+            </span>
+          ) : (
+            <span>Nothing is sent to an AI service until you choose one.</span>
+          )}
         </p>
       )}
 
       {confirming && (
         <SendDialog
+          title="Send this reply?"
           recipient={message.reply_to}
           subject={/^re:/i.test(subject) ? subject : `Re: ${subject}`}
           from={userEmail}

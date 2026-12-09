@@ -10,6 +10,9 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { EmptyState } from '@/components/ui';
 import { useTheme } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
+import { CategoriesProvider } from '@/lib/categories';
+import { InboxFilterProvider } from '@/lib/inbox-filter';
+import { SortingProvider } from '@/lib/sorting';
 
 void SplashScreen.preventAutoHideAsync();
 // closes the sign-in popup when the app runs in a web browser
@@ -19,7 +22,13 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
-        <Screens />
+        <SortingProvider>
+          <CategoriesProvider>
+            <InboxFilterProvider>
+              <Screens />
+            </InboxFilterProvider>
+          </CategoriesProvider>
+        </SortingProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );
@@ -45,6 +54,10 @@ function Screens() {
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="index" />
           <Stack.Screen name="thread/[id]" />
+          <Stack.Screen name="compose" options={{ animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="settings" />
+          <Stack.Screen name="categories" />
+          <Stack.Screen name="category" />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="sign-in" />

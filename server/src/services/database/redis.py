@@ -1,11 +1,12 @@
-"""Short-lived cache of each user's email list.
+"""Short-lived cache of each user's email list, and locks shared by all server processes.
 
-Values are encrypted, because they hold senders, subjects and snippets.
+Cached values are encrypted, because they hold senders, subjects and snippets.
 If Redis is unavailable the app carries on and asks Gmail directly.
 """
 import hashlib
 import json
 import logging
+import secrets
 import time
 
 import redis
@@ -78,3 +79,58 @@ def clear_thread_lists(user_id: int) -> None:
             _client.delete(*keys)
     except redis.RedisError as error:
         _failed("clear the cached email list", error)
+
+
+def acquire_lock(name: str, ttl: int) -> str | None:
+    """A token for release_lock(), or None if someone else holds the lock.
+
+    Without Redis everyone gets a token: sorting mail matters more than the lock.
+    """
+    token = secrets.token_hex(8)
+    if _paused():
+        return token
+    try:
+        # expires on its own, in case the process dies while holding it
+        return token if _client.set(f"lock:{name}", token, nx=True, ex=ttl) else None
+    except redis.RedisError as error:
+        _failed("take a lock", error)
+        return token
+
+
+def add(key: str, amount: int, ttl: int) -> int | None:
+    """Adds to a counter that expires, and returns the new total. None if Redis cannot be used."""
+    try:
+        total = _client.incrby(key, amount)
+        # only the first call sets the expiry, so a busy counter still runs out
+        _client.expire(key, ttl, nx=True)
+        return total
+    except redis.RedisError as error:
+        _failed("count usage", error)
+        return None
+
+
+def put(key: str, value: str, ttl: int) -> bool:
+    try:
+        _client.set(key, value, ex=ttl)
+        return True
+    except redis.RedisError as error:
+        _failed("save a short-lived value", error)
+        return False
+
+
+def take(key: str) -> str | None:
+    """Reads a value and removes it in one step, so only one caller gets it."""
+    try:
+        return _client.getdel(key)
+    except redis.RedisError as error:
+        _failed("take a short-lived value", error)
+        return None
+
+
+def release_lock(name: str, token: str) -> None:
+    try:
+        # only our own: it may have expired and been taken by someone else
+        if _client.get(f"lock:{name}") == token:
+            _client.delete(f"lock:{name}")
+    except redis.RedisError as error:
+        _failed("release a lock", error)

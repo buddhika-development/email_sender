@@ -16,6 +16,7 @@ dependencies = [
     "langchain>=1.2.15",
     "langchain-community>=0.4.1",
     "langchain-deepseek>=1.2.1",
+    "langchain-openai>=1.8.6",
     "langgraph>=1.1.10",
     "nh3>=0.3.8",
     "postgres[binary]>=4.0",

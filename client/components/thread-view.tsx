@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Icon } from "@/components/icon";
+import { KeyInfoPanel } from "@/components/key-info";
 import { MessageCard } from "@/components/message-card";
 import { ReplyComposer, type Mode } from "@/components/reply-composer";
 import { Alert, EmptyState, primaryButton, secondaryButton } from "@/components/ui";
@@ -15,13 +16,13 @@ import { useMail } from "@/lib/mail-context";
 /** One open conversation with its reply box. */
 export function ThreadView({ threadId }: { threadId: string }) {
   const router = useRouter();
-  const { user, refreshInbox } = useMail();
+  const { user, refreshInbox, drafts } = useMail();
   const [thread, setThread] = useState<Thread | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   // null means: answer the newest message
   const [replyToId, setReplyToId] = useState<string | null>(null);
-  const [mode, setMode] = useState<Mode>("manual");
+  const [mode, setMode] = useState<Mode>(() => drafts.get(threadId)?.mode ?? "manual");
   // phones show the reply box as a screen of its own
   const [replying, setReplying] = useState(false);
   // messages the user opened or closed by hand
@@ -115,6 +116,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
                 <p className="text-[13px] break-words text-muted">{summary(thread, user.email)}</p>
               </div>
               {error && <Alert>{error}</Alert>}
+              <KeyInfoPanel threadId={thread.id} lastMessageId={thread.messages.at(-1)?.id ?? ""} />
               {thread.messages.map((message) => {
                 const open = toggled[message.id] ?? openByDefault;
                 return (

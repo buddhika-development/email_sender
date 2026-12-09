@@ -1,8 +1,9 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { KeyInfoPanel } from '@/components/key-info';
 import { ClosedMessage, OpenMessage } from '@/components/message-card';
 import { ReplyComposer, type Mode } from '@/components/reply-composer';
 import { Alert, AppText, Button, EmptyState, IconButton } from '@/components/ui';
@@ -39,6 +40,22 @@ function Conversation({ threadId }: { threadId: string }) {
       current = false;
     };
   }, [threadId, attempt]);
+
+  // the reply screen covers everything, so it closes for Settings and opens again afterwards
+  const resumeReply = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!resumeReply.current) return;
+      resumeReply.current = false;
+      setReplying(true);
+    }, []),
+  );
+
+  function openSettings() {
+    resumeReply.current = true;
+    setReplying(false);
+    router.push('/settings');
+  }
 
   /** Reloads the conversation so the sent reply appears in it. */
   const showSentReply = useCallback(() => {
@@ -101,6 +118,7 @@ function Conversation({ threadId }: { threadId: string }) {
                 {sent && <Alert kind="success">Reply sent.</Alert>}
               </View>
             )}
+            <KeyInfoPanel threadId={thread.id} lastMessageId={target?.id ?? ''} />
             <ClosedMessages messages={messages.slice(0, openIndex)} userEmail={user.email} onOpen={setChosen} />
             <OpenMessage key={open.id} message={open} userEmail={user.email} />
             <ClosedMessages messages={messages.slice(openIndex + 1)} userEmail={user.email} onOpen={setChosen} />
@@ -123,6 +141,7 @@ function Conversation({ threadId }: { threadId: string }) {
             mode={mode}
             onModeChange={setMode}
             onClose={() => setReplying(false)}
+            onOpenSettings={openSettings}
             onSent={showSentReply}
           />
         </>

@@ -22,7 +22,8 @@ def validate_and_get_engine():
         if db_url is None:
             raise ValueError("DATABASE_URL connection string is not set.")
 
-        engine = create_engine(db_url, echo=True, pool_pre_ping=True, pool_size= 10)
+        # no SQL logging, and no values in error messages: they hold users' mail data
+        engine = create_engine(db_url, hide_parameters=True, pool_pre_ping=True, pool_size= 10)
 
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))

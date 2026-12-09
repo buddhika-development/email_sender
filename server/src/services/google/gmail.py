@@ -3,15 +3,22 @@ import html
 from collections import OrderedDict
 from email import policy
 from email.message import EmailMessage, Message
+from email.utils import getaddresses
 from threading import Lock
 
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 
 from src.libs.email_html import clean_email_html
+from src.libs.html_text import html_to_text
+from src.services import recipients
 
 PAGE_SIZE = 20
 BATCH_SIZE = 10
 CACHE_SIZE = 1000
+# how much past mail is searched for a name, and how many addresses are suggested
+CONTACT_SEARCH = 10
+MAX_CONTACTS = 4
 _cache: OrderedDict[tuple[int, str], tuple[str, dict]] = OrderedDict()
 _cache_lock = Lock()
 
@@ -46,7 +53,13 @@ def list_inbox(service, user_id: int, page_token: str | None = None, query: str 
             while len(_cache) > CACHE_SIZE:
                 _cache.popitem(last=False)
 
-    _fetch_metadata(service, [thread_id for thread_id in versions if thread_id not in rows], remember)
+    _fetch_threads(
+        service,
+        [thread_id for thread_id in versions if thread_id not in rows],
+        remember,
+        format="metadata",
+        metadataHeaders=["From", "Subject"],
+    )
 
     return {
         "threads": [rows[thread_id] for thread_id in versions if thread_id in rows],
@@ -54,26 +67,22 @@ def list_inbox(service, user_id: int, page_token: str | None = None, query: str 
     }
 
 
-def _fetch_metadata(service, ids: list[str], on_thread) -> None:
+def _fetch_threads(service, ids: list[str], on_thread, skip_missing: bool = False, **options) -> None:
+    """Asks Gmail for many conversations at once. options go to threads().get()."""
     errors: list[Exception] = []
 
     # rows that did arrive are remembered even if others fail, so a retry costs less
     def collect(request_id, response, exception):
-        if exception:
-            errors.append(exception)
-        else:
+        if not exception:
             on_thread(request_id, response)
+        # a conversation deleted a moment ago is not a failure for the others
+        elif not (skip_missing and isinstance(exception, HttpError) and exception.resp.status == 404):
+            errors.append(exception)
 
     for start in range(0, len(ids), BATCH_SIZE):
         batch = service.new_batch_http_request(callback=collect)
         for thread_id in ids[start:start + BATCH_SIZE]:
-            request = service.users().threads().get(
-                userId="me",
-                id=thread_id,
-                format="metadata",
-                metadataHeaders=["From", "Subject"],
-            )
-            batch.add(request, request_id=thread_id)
+            batch.add(service.users().threads().get(userId="me", id=thread_id, **options), request_id=thread_id)
         batch.execute()
         # once Gmail starts refusing, further batches only waste quota
         if errors:
@@ -91,7 +100,34 @@ def _summarise(thread: dict) -> dict:
         "date": int(last["internalDate"]),
         "unread": any("UNREAD" in message.get("labelIds", []) for message in messages),
         "message_count": len(messages),
+        "last_message_id": last["id"],
     }
+
+
+def get_email_texts(service, ids: list[str]) -> list[dict]:
+    """The newest message of each conversation as plain text, in the order of ids.
+
+    Conversations that no longer exist are left out.
+    """
+    threads: dict[str, dict] = {}
+    _fetch_threads(service, ids, threads.__setitem__, skip_missing=True, format="full")
+
+    emails = []
+    for thread_id in ids:
+        if thread_id not in threads:
+            continue
+        messages = threads[thread_id]["messages"]
+        last = messages[-1]
+        bodies: dict[str, list[str]] = {"text/html": [], "text/plain": []}
+        _walk(service, last["id"], last["payload"], bodies, [])
+        emails.append({
+            "thread_id": thread_id,
+            "last_message_id": last["id"],
+            "from": _header(last, "From"),
+            "subject": _header(messages[0], "Subject"),
+            "text": "\n".join(bodies["text/plain"]).strip() or html_to_text("".join(bodies["text/html"])),
+        })
+    return emails
 
 
 def get_thread(service, thread_id: str) -> dict:
@@ -129,6 +165,69 @@ def _reply_recipient(message: dict) -> str:
     if "SENT" in message.get("labelIds", []):
         return _header(message, "To")
     return _header(message, "Reply-To") or _header(message, "From")
+
+
+def send_email(service, to: list[str], subject: str, body: str) -> str:
+    """Sends a new plain text email and returns its ID. The addresses must already be checked."""
+    message = EmailMessage(policy=policy.default.clone(max_line_length=998))
+    message["To"] = ", ".join(to)
+    message["Subject"] = subject
+    message.set_content(body)
+
+    sent = service.users().messages().send(
+        userId="me", body={"raw": base64.urlsafe_b64encode(message.as_bytes()).decode()}
+    ).execute()
+    return sent["id"]
+
+
+def find_contacts(service, name: str, own_address: str) -> list[dict]:
+    """Addresses from the user's own mail that match a name, at most MAX_CONTACTS.
+
+    People the user has written to come first: anyone can send mail under any name.
+    `name` must already be checked, because it goes into a Gmail search.
+    """
+    words = name.casefold().split()
+    found: dict[str, dict] = {}
+    for query, header, written_to in ((f'in:sent to:"{name}"', "To", True), (f'from:"{name}"', "From", False)):
+        listed = service.users().messages().list(userId="me", q=query, maxResults=CONTACT_SEARCH).execute()
+        for message in _fetch_headers(service, [item["id"] for item in listed.get("messages", [])]):
+            for shown, address in getaddresses([_header(message, header)]):
+                key = address.casefold()
+                if key in found or key == own_address.casefold() or not recipients.is_address(address):
+                    continue
+                local = key.split("@")[0]
+                if "noreply" in local.replace("-", "").replace("_", ""):
+                    continue
+                if all(word in f"{shown} {local}".casefold() for word in words):
+                    found[key] = {
+                        "name": shown or local,
+                        "address": address,
+                        "date": int(message["internalDate"]),
+                        "written_to": written_to,
+                    }
+    return list(found.values())[:MAX_CONTACTS]
+
+
+def _fetch_headers(service, ids: list[str]) -> list[dict]:
+    """The From and To lines of many messages, in the order of ids."""
+    messages: dict[str, dict] = {}
+
+    def collect(request_id, response, exception):
+        # one message that cannot be read only means one suggestion fewer
+        if not exception:
+            messages[request_id] = response
+
+    for start in range(0, len(ids), BATCH_SIZE):
+        batch = service.new_batch_http_request(callback=collect)
+        for message_id in ids[start:start + BATCH_SIZE]:
+            batch.add(
+                service.users().messages().get(
+                    userId="me", id=message_id, format="metadata", metadataHeaders=["From", "To"]
+                ),
+                request_id=message_id,
+            )
+        batch.execute()
+    return [messages[message_id] for message_id in ids if message_id in messages]
 
 
 class CannotReply(Exception):

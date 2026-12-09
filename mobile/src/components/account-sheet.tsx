@@ -10,11 +10,13 @@ export function AccountSheet({
   user,
   visible,
   onClose,
+  onSettings,
   onSignOut,
 }: {
   user: User;
   visible: boolean;
   onClose: () => void;
+  onSettings: () => void;
   onSignOut: () => void;
 }) {
   const theme = useTheme();
@@ -28,6 +30,7 @@ export function AccountSheet({
             {user.email}
           </AppText>
         </View>
+        <Button kind="secondary" label="Settings" onPress={onSettings} />
         <Button kind="secondary" label="Sign out" icon="logout" onPress={onSignOut} />
       </BottomSheet>
     </Modal>

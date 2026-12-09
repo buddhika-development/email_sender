@@ -1,13 +1,10 @@
-"""Asks DeepSeek to write or change a reply to an email.
+"""Builds the request for writing or changing a reply to an email.
 
-The text of the conversation is sent to DeepSeek. Nothing here can send mail.
+The text of the conversation is sent to the AI provider. Nothing here can send mail.
 """
-from typing import Iterator
-
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from src.libs.html_text import html_to_text
-from src.services.llms.deepseek import DeepSeekService
 
 TONES = {
     "professional": "Use a professional, polite tone.",
@@ -67,12 +64,3 @@ def build_prompt(
 
 def _plain_text(message: dict) -> str:
     return message["text"].strip() or html_to_text(message["html"] or "")
-
-
-def stream_reply(prompt: list) -> Iterator[str]:
-    """Yields the reply piece by piece."""
-    model = DeepSeekService().get_writer_streaming_model()
-    for chunk in model.stream(prompt):
-        text = str(chunk.text)
-        if text:
-            yield text

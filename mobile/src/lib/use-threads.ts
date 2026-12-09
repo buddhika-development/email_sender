@@ -10,6 +10,8 @@ export function useThreads(query: string) {
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // the search the shown conversations belong to, and whether the server may sort them
+  const [source, setSource] = useState<{ query: string; sortingEnabled: boolean } | null>(null);
   // answers for an older search must not replace the newer one
   const shownQuery = useRef(query);
   // true once older pages were loaded: a reload must then keep them
@@ -33,6 +35,7 @@ export function useThreads(query: string) {
         extended.current ? [...page.threads, ...shown.filter((thread) => !ids.has(thread.id))] : page.threads,
       );
       if (!extended.current) setNextPage(page.next_page_token);
+      setSource({ query, sortingEnabled: page.sorting_enabled });
       setError(null);
     } catch (cause) {
       if (shownQuery.current === query) setError(messageOf(cause));
@@ -62,6 +65,7 @@ export function useThreads(query: string) {
       const page = await getThreads(query, nextPage);
       if (shownQuery.current !== query) return;
       extended.current = true;
+      setSource({ query, sortingEnabled: page.sorting_enabled });
       setThreads((shown) => {
         // new mail can shift the pages, so skip conversations already listed
         const ids = new Set(shown.map((thread) => thread.id));
@@ -76,7 +80,22 @@ export function useThreads(query: string) {
     }
   }, [query, nextPage]);
 
-  return { threads, nextPage, loading, refreshing, loadingMore, error, load, refresh, retry, loadMore };
+  // just after the search changes, the old results are still in the list
+  const sortingEnabled = source?.query === query ? source.sortingEnabled : null;
+
+  return {
+    threads,
+    sortingEnabled,
+    nextPage,
+    loading,
+    refreshing,
+    loadingMore,
+    error,
+    load,
+    refresh,
+    retry,
+    loadMore,
+  };
 }
 
 function messageOf(cause: unknown): string {
