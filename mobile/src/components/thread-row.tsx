@@ -55,12 +55,12 @@ export function ThreadRow({
 }
 
 /** Placeholder rows while the first page loads. */
-export function ThreadSkeleton() {
+export function ThreadSkeleton({ rows = 6 }: { rows?: number }) {
   const theme = useTheme();
   const fill = { backgroundColor: theme.subtle };
   return (
     <View accessibilityLabel="Loading your mail">
-      {[0, 1, 2, 3, 4, 5].map((row) => (
+      {Array.from({ length: rows }, (_, row) => (
         <View key={row} style={styles.row}>
           <View style={[styles.avatarShape, fill]} />
           <View style={styles.skeletonLines}>

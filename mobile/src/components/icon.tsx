@@ -58,6 +58,13 @@ const PATHS = {
   ),
   x: <Path d="M18 6 6 18M6 6l12 12" />,
   chevron: <Path d="m6 9 6 6 6-6" />,
+  filter: <Path d="M3 5h18l-7 8v6l-4 2v-8z" />,
+  inbox: (
+    <>
+      <Path d="M3 13l3-8h12l3 8v6H3z" />
+      <Path d="M3 13h5l1 3h6l1-3h5" />
+    </>
+  ),
   mic: (
     <>
       <Rect x="9" y="2" width="6" height="13" rx="3" />

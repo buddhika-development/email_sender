@@ -3,10 +3,12 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { CategoryChip } from '@/components/category-chip';
 import { Icon } from '@/components/icon';
+import { TickRow } from '@/components/tick-row';
 import { Alert, AppText, Button, IconButton } from '@/components/ui';
 import { useTheme } from '@/constants/theme';
-import { saveAiProvider, saveSorting, type AiProvider } from '@/lib/api';
+import { saveAiProvider, saveInboxView, saveSorting, type AiProvider } from '@/lib/api';
 import { useCategories } from '@/lib/categories';
 import { useSorting } from '@/lib/sorting';
 import { useAiSettings } from '@/lib/use-ai-settings';
@@ -32,6 +34,7 @@ export default function SettingsScreen() {
         <AiWriting ai={ai} />
         <InboxSorting ai={ai} />
         <CategoriesSection />
+        <InboxView ai={ai} />
       </ScrollView>
     </SafeAreaView>
   );
@@ -251,6 +254,161 @@ function CategoriesSection() {
   );
 }
 
+type ViewChoice = { mode: 'all' | 'chosen'; categories: string[]; important: boolean };
+
+/**
+ * What the inbox shows when it opens: all emails, or chosen categories and/or only important ones.
+ * Saved at once. A choice with nothing ticked is not saved until something is ticked.
+ */
+function InboxView({ ai }: { ai: Ai }) {
+  const theme = useTheme();
+  const { settings, replace } = ai;
+  const { categories } = useCategories();
+  // what is shown while a choice is being made or saved; null means the saved one
+  const [draft, setDraft] = useState<ViewChoice | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!settings) return null;
+
+  const saved = settings.inbox_view;
+  const view = draft ?? { mode: saved.mode, categories: saved.categories, important: saved.important };
+  const off = !settings.sorting_enabled;
+  const locked = off || saving;
+  const options = categories
+    ? [
+        ...categories.built_in.filter((item) => item.enabled).map((item) => ({ slug: item.slug, name: item.name, color: null })),
+        { slug: categories.other.slug, name: categories.other.name, color: null },
+        ...categories.own.filter((item) => item.enabled).map((item) => ({ slug: item.slug, name: item.name, color: item.color })),
+      ]
+    : [];
+
+  async function choose(next: ViewChoice) {
+    setError(null);
+    setDraft(next);
+    // nothing ticked yet: wait for the first tick
+    if (next.mode === 'chosen' && next.categories.length === 0 && !next.important) return;
+    setSaving(true);
+    try {
+      replace(
+        await saveInboxView(
+          next.mode === 'all' ? { mode: 'all' } : { mode: 'chosen', categories: next.categories, important: next.important },
+        ),
+      );
+      setDraft(null);
+    } catch {
+      // a 401 has already signed the user out
+      setError('Could not save your choice. Your old choice is kept.');
+      setDraft(null);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function tick(slug: string, on: boolean) {
+    const rest = view.categories.filter((item) => item !== slug);
+    void choose({ ...view, categories: on ? [...rest, slug] : rest });
+  }
+
+  const radio = (on: boolean) => [
+    styles.viewOption,
+    { backgroundColor: on ? theme.primarySoft : theme.surface, borderColor: on ? theme.accent : theme.borderStrong },
+    off && styles.faded,
+  ];
+
+  return (
+    <View style={styles.section}>
+      <AppText variant="bodyStrong" accessibilityRole="header">
+        Inbox view
+      </AppText>
+      <AppText variant="footnote" color={theme.muted}>
+        Choose what your inbox shows when you open it.
+      </AppText>
+
+      {off && <Alert>Turn on Sort my inbox with AI to choose a default view. Filtering needs the categories the AI gives.</Alert>}
+
+      <View accessibilityRole="radiogroup" style={styles.options}>
+        <Pressable
+          accessibilityRole="radio"
+          accessibilityState={{ checked: view.mode === 'all', disabled: locked }}
+          disabled={locked}
+          onPress={() => void choose({ mode: 'all', categories: [], important: false })}
+          style={radio(view.mode === 'all')}>
+          <View style={styles.flex}>
+            <AppText>All emails</AppText>
+            <AppText variant="footnote" color={theme.muted}>
+              Shows every email, the way it works today.
+            </AppText>
+          </View>
+          {view.mode === 'all' && <Icon name="check" color={theme.accent} size={20} />}
+        </Pressable>
+
+        <View style={radio(view.mode === 'chosen')}>
+          <Pressable
+            accessibilityRole="radio"
+            accessibilityState={{ checked: view.mode === 'chosen', disabled: locked }}
+            disabled={locked}
+            onPress={() => void choose({ mode: 'chosen', categories: saved.categories, important: saved.important })}
+            style={styles.chosenHead}>
+            <View style={styles.flex}>
+              <AppText>Chosen categories</AppText>
+              <AppText variant="footnote" color={theme.muted}>
+                Opens already filtered. The first time may take a moment while the AI sorts your emails.
+              </AppText>
+            </View>
+            {view.mode === 'chosen' && <Icon name="check" color={theme.accent} size={20} />}
+          </Pressable>
+
+          {view.mode === 'chosen' && (
+            <View style={[styles.ticks, { borderTopColor: theme.border }]}>
+              {!categories && <AppText variant="footnote" color={theme.muted}>Loading your categories…</AppText>}
+              {options.map((option) => (
+                <TickRow
+                  key={option.slug}
+                  label={option.name}
+                  disabled={locked}
+                  checked={view.categories.includes(option.slug)}
+                  onChange={(on) => tick(option.slug, on)}>
+                  <CategoryChip name={option.name} color={option.color} />
+                </TickRow>
+              ))}
+              <View style={[styles.ticksDivider, { borderTopColor: theme.border }]}>
+                <TickRow
+                  label="Only important emails"
+                  disabled={locked}
+                  checked={view.important}
+                  onChange={(on) => void choose({ ...view, important: on })}>
+                  <AppText variant="subhead">Only important emails</AppText>
+                  <AppText variant="footnote" color={theme.muted}>
+                    Only emails the AI marked as important
+                  </AppText>
+                </TickRow>
+              </View>
+              {view.categories.length === 0 && !view.important && (
+                <AppText variant="footnote" color={theme.muted}>
+                  Tick at least one to save this choice.
+                </AppText>
+              )}
+            </View>
+          )}
+        </View>
+      </View>
+
+      {saved.mode === 'chosen' && saved.unavailable.length > 0 && (
+        <AppText variant="footnote" color={theme.warning}>
+          {`${saved.unavailable.join(', ')} ${saved.unavailable.length > 1 ? 'are' : 'is'} not available any more and left out.`}
+        </AppText>
+      )}
+      {error && <Alert>{error}</Alert>}
+      {!off && !error && (
+        <AppText variant="footnote" color={theme.muted}>
+          Saved at once. The same choice is used on the web and on your phone.
+        </AppText>
+      )}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   faded: { opacity: 0.6 },
@@ -259,4 +417,8 @@ const styles = StyleSheet.create({
   options: { gap: 8 },
   section: { gap: 10, paddingTop: 16 },
   option: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, borderWidth: 1, borderRadius: 10, paddingHorizontal: 16 },
+  viewOption: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 16, paddingVertical: 12 },
+  chosenHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  ticks: { marginTop: 12, paddingTop: 8, borderTopWidth: 1, gap: 2 },
+  ticksDivider: { marginTop: 6, paddingTop: 8, borderTopWidth: 1 },
 });

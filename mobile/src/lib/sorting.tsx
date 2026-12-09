@@ -27,6 +27,8 @@ type Sorting = {
   error: string | null;
   /** changes when the list should hand over its conversations again */
   attempt: number;
+  /** how many listed conversations `observe` has looked at, so callers know the waiting ones are counted */
+  seen: number;
   observe: (threads: ThreadSummary[], sortingEnabled: boolean, sort: boolean) => void;
   retry: () => void;
   /** the labels of some categories were removed, so everything is asked for again */
@@ -54,6 +56,7 @@ export function SortingProvider({ children }: { children: React.ReactNode }) {
   const [progress, setProgress] = useState<Sorting['progress']>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [seen, setSeen] = useState(0);
   const run = useRef<Run>(newRun());
   // asked for already, so a reload of the list does not ask again
   const tried = useRef(new Set<string>());
@@ -130,6 +133,7 @@ export function SortingProvider({ children }: { children: React.ReactNode }) {
   const observe = useCallback(
     (threads: ThreadSummary[], sortingEnabled: boolean, sort: boolean) => {
       setEnabled(sortingEnabled);
+      setSeen(threads.length);
       if (!sortingEnabled) {
         stop();
         setLabels(new Map());
@@ -179,8 +183,8 @@ export function SortingProvider({ children }: { children: React.ReactNode }) {
   }, [stop]);
 
   const value = useMemo(
-    () => ({ enabled, labels, pending, progress, error, attempt, observe, retry, reset, turnOff }),
-    [enabled, labels, pending, progress, error, attempt, observe, retry, reset, turnOff],
+    () => ({ enabled, labels, pending, progress, error, attempt, seen, observe, retry, reset, turnOff }),
+    [enabled, labels, pending, progress, error, attempt, seen, observe, retry, reset, turnOff],
   );
 
   return <SortingContext.Provider value={value}>{children}</SortingContext.Provider>;

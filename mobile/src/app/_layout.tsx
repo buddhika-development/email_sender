@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/ui';
 import { useTheme } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { CategoriesProvider } from '@/lib/categories';
+import { InboxFilterProvider } from '@/lib/inbox-filter';
 import { SortingProvider } from '@/lib/sorting';
 
 void SplashScreen.preventAutoHideAsync();
@@ -23,7 +24,9 @@ export default function RootLayout() {
       <AuthProvider>
         <SortingProvider>
           <CategoriesProvider>
-            <Screens />
+            <InboxFilterProvider>
+              <Screens />
+            </InboxFilterProvider>
           </CategoriesProvider>
         </SortingProvider>
       </AuthProvider>

@@ -4,6 +4,8 @@ import { ActivityIndicator, FlatList, Keyboard, Pressable, RefreshControl, Style
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AccountSheet } from '@/components/account-sheet';
+import { FilterSheet } from '@/components/filter-sheet';
+import { DefaultNote, FilterChips, FindingCard, FindingStrip, NothingFound } from '@/components/finding';
 import { Icon } from '@/components/icon';
 import { SortingNotice } from '@/components/sorting-notice';
 import { ThreadRow, ThreadSkeleton } from '@/components/thread-row';
@@ -11,6 +13,7 @@ import { Alert, AppText, Avatar, Button, EmptyState } from '@/components/ui';
 import { fonts, useTheme } from '@/constants/theme';
 import { useAuth } from '@/lib/auth-context';
 import { initials } from '@/lib/format';
+import { describe, matches, useInboxFilter } from '@/lib/inbox-filter';
 import { useSorting } from '@/lib/sorting';
 import { useThreads } from '@/lib/use-threads';
 
@@ -22,23 +25,68 @@ export default function InboxScreen() {
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [account, setAccount] = useState(false);
+  const [filtering, setFiltering] = useState(false);
   const search = useRef<ComponentRef<typeof TextInput>>(null);
   const { threads, sortingEnabled, nextPage, loading, refreshing, loadingMore, error, load, refresh, retry, loadMore } =
     useThreads(query);
   const sorting = useSorting();
   const { observe, attempt } = sorting;
+  const inbox = useInboxFilter();
+  const { active, reload: reloadFilter } = inbox;
 
-  // only the inbox is sorted; search results just show the labels they already have
+  // only the inbox is sorted; search results just show the labels they already have,
+  // unless a filter needs them to be sorted
   useEffect(() => {
-    if (sortingEnabled !== null) observe(threads, sortingEnabled, !query);
-  }, [threads, sortingEnabled, query, attempt, observe]);
+    if (sortingEnabled !== null && inbox.ready) observe(threads, sortingEnabled, !query || active);
+  }, [threads, sortingEnabled, query, active, inbox.ready, attempt, observe]);
 
   // also runs when coming back from a conversation, which looks for new mail
+  // and for changes made in Settings
   useFocusEffect(
     useCallback(() => {
       void load();
-    }, [load]),
+      void reloadFilter();
+    }, [load, reloadFilter]),
   );
+
+  // the label a row shows: the one that just arrived, unless a newer message made it out of date
+  const labelOf = useCallback(
+    (thread: (typeof threads)[number]) => {
+      const arrived = sorting.labels.get(thread.id);
+      const label = arrived?.last_message_id === thread.last_message_id ? arrived : thread.label;
+      return sorting.enabled ? label : null;
+    },
+    [sorting.labels, sorting.enabled],
+  );
+
+  const visible = active ? threads.filter((thread) => matches(labelOf(thread), inbox.filter)) : threads;
+  const checked = threads.filter((thread) => labelOf(thread)).length;
+  // every listed conversation has been looked at and none is waiting for the AI
+  const settled = sorting.seen === threads.length && sorting.pending.size === 0 && sorting.progress === null;
+  // a filter looks at one more page while it has too few matches and has not looked far enough
+  const wantMore =
+    active &&
+    !!nextPage &&
+    !loading &&
+    !loadingMore &&
+    !error &&
+    !sorting.error &&
+    settled &&
+    visible.length < inbox.scan.enough &&
+    threads.length < inbox.scan.limit;
+  const finding = active && !error && !sorting.error && (loading || loadingMore || !settled || wantMore);
+  const name = describe(inbox.filter, inbox.options);
+
+  useEffect(() => {
+    if (!wantMore) return;
+    // a turn later, so a repeated run of this effect asks only once
+    const timer = setTimeout(() => void loadMore(), 0);
+    return () => clearTimeout(timer);
+  }, [wantMore, loadMore]);
+
+  function lookFurther() {
+    inbox.lookFurther(threads.length, visible.length);
+  }
 
   function clearSearch() {
     setInput('');
@@ -54,8 +102,24 @@ export default function InboxScreen() {
 
   if (!user) return null;
 
+  const filterCount = inbox.filter.categories.length + (inbox.filter.important ? 1 : 0);
+
   function empty() {
-    if (loading) return <ThreadSkeleton />;
+    // the settings say whether to show everything, so wait for them
+    if (!inbox.ready) return <ThreadSkeleton />;
+    // with a filter, the messages are shown above the list
+    if (threads.length > 0) return undefined;
+    if (loading) {
+      // with a filter, the first page is the first step of finding its emails
+      return active ? (
+        <View>
+          <FindingCard name={name} loaded={0} checked={0} found={0} onShowAll={inbox.clear} />
+          <ThreadSkeleton rows={2} />
+        </View>
+      ) : (
+        <ThreadSkeleton />
+      );
+    }
     if (error) {
       return (
         <EmptyState
@@ -77,11 +141,86 @@ export default function InboxScreen() {
     );
   }
 
+  function listHeader() {
+    const showError = error && threads.length > 0;
+    const sortingStopped = active && !finding && visible.length === 0 && !!sorting.error && threads.length > 0;
+    const nothing = active && !finding && visible.length === 0 && !sorting.error && !error && threads.length > 0;
+    return (
+      <View>
+        {showError && (
+          <View style={styles.pad}>
+            <Alert>{error}</Alert>
+          </View>
+        )}
+        {active && finding && visible.length === 0 && threads.length > 0 && (
+          <View>
+            <FindingCard name={name} loaded={threads.length} checked={checked} found={0} onShowAll={inbox.clear} />
+            <ThreadSkeleton rows={2} />
+          </View>
+        )}
+        {active && finding && visible.length > 0 && (
+          <FindingStrip checked={checked} limit={inbox.scan.limit} found={visible.length} />
+        )}
+        {sortingStopped && (
+          <EmptyState
+            icon="alert"
+            danger
+            title="Sorting stopped"
+            message={sorting.error ?? ''}
+            action={{ label: 'Try again', icon: 'undo', onPress: sorting.retry }}
+          />
+        )}
+        {active && error && visible.length === 0 && !!nextPage && (
+          <View style={styles.pad}>
+            <Button kind="secondary" label="Try again" icon="undo" onPress={loadMore} height={44} />
+          </View>
+        )}
+        {nothing && (
+          <NothingFound
+            name={name}
+            checked={threads.length}
+            canLookFurther={!!nextPage}
+            onLookFurther={lookFurther}
+            onShowAll={inbox.clear}
+          />
+        )}
+      </View>
+    );
+  }
+
   return (
     <SafeAreaView style={[styles.flex, { backgroundColor: theme.surface }]} edges={['top', 'left', 'right']}>
       <View style={[styles.header, { borderBottomColor: theme.border }]}>
         <View style={styles.titleRow}>
-          <AppText variant="largeTitle">{query ? 'Search results' : 'Inbox'}</AppText>
+          <AppText variant="largeTitle" style={styles.flex}>
+            {query ? 'Search results' : 'Inbox'}
+          </AppText>
+          {inbox.sortingEnabled && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={active ? `Filter, ${filterCount} ticked` : 'Filter'}
+              onPress={() => setFiltering(true)}
+              style={({ pressed }) => [
+                styles.filter,
+                {
+                  backgroundColor: active ? theme.primarySoft : theme.surface,
+                  borderColor: active ? theme.primary : theme.borderStrong,
+                },
+                pressed && styles.pressed,
+              ]}>
+              <Icon name="filter" color={active ? theme.primaryText : theme.text} size={16} />
+              <AppText variant="subheadMedium" color={active ? theme.primaryText : theme.text}>
+                Filter
+              </AppText>
+              {active && (
+                <View style={[styles.badge, { backgroundColor: theme.primary }]}>
+                  <AppText variant="footnote" color={theme.onPrimary} style={styles.badgeText}>
+                    {filterCount}
+                  </AppText>
+                </View>
+              )}
+            </Pressable>
+          )}
           <Pressable accessibilityRole="button" accessibilityLabel="Account" onPress={() => setAccount(true)}>
             <Avatar initials={initials(user.name || user.email)} size={44} />
           </Pressable>
@@ -122,16 +261,30 @@ export default function InboxScreen() {
         </View>
       </View>
 
-      {!query && <SortingNotice progress={sorting.progress} error={sorting.error} onRetry={sorting.retry} />}
+      {active && (
+        <FilterChips
+          filter={inbox.filter}
+          options={inbox.options}
+          onRemoveCategory={(slug) => inbox.setCategory(slug, false)}
+          onRemoveImportant={() => inbox.setImportant(false)}
+          onClear={inbox.clear}
+        />
+      )}
+      {inbox.note && (
+        <DefaultNote
+          message={inbox.note}
+          onChange={() => router.push('/settings')}
+          onDismiss={inbox.dismissNote}
+        />
+      )}
+      {/* with a filter, the finding card says how far the sorting is */}
+      {!query && !active && <SortingNotice progress={sorting.progress} error={sorting.error} onRetry={sorting.retry} />}
 
       <FlatList
-        data={threads}
+        data={inbox.ready ? visible : []}
         keyExtractor={(thread) => thread.id}
         renderItem={({ item }) => {
-          const arrived = sorting.labels.get(item.id);
-          // a label for an older message no longer counts
-          const known = arrived?.last_message_id === item.last_message_id ? arrived : item.label;
-          const label = sorting.enabled ? known : null;
+          const label = labelOf(item);
           return (
             <ThreadRow
               thread={item}
@@ -146,19 +299,19 @@ export default function InboxScreen() {
         contentContainerStyle={styles.list}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.muted} />}
         // after a failure, wait for the user instead of asking again and again
-        onEndReached={() => !error && void loadMore()}
+        onEndReached={() => !error && !active && void loadMore()}
         onEndReachedThreshold={0.5}
-        ListHeaderComponent={
-          error && threads.length > 0 ? (
-            <View style={styles.pad}>
-              <Alert>{error}</Alert>
-            </View>
-          ) : undefined
-        }
+        ListHeaderComponent={listHeader()}
         ListEmptyComponent={empty()}
         ListFooterComponent={
-          loadingMore ? (
+          loadingMore && !active ? (
             <ActivityIndicator style={styles.pad} color={theme.muted} />
+          ) : active ? (
+            !finding && visible.length > 0 && nextPage ? (
+              <View style={styles.pad}>
+                <Button kind="secondary" label="Look further back" onPress={lookFurther} height={44} />
+              </View>
+            ) : undefined
           ) : nextPage && threads.length > 0 ? (
             <View style={styles.pad}>
               <Button kind="secondary" label="Load more" onPress={loadMore} height={44} />
@@ -183,6 +336,8 @@ export default function InboxScreen() {
         </Pressable>
       )}
 
+      {filtering && <FilterSheet onClose={() => setFiltering(false)} />}
+
       <AccountSheet
         user={user}
         visible={account}
@@ -203,7 +358,10 @@ export default function InboxScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   header: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12, gap: 12, borderBottomWidth: 1 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  filter: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12 },
+  badge: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
+  badgeText: { lineHeight: 16, fontSize: 12 },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   searchField: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, borderRadius: 12, paddingHorizontal: 12 },
   searchInput: { flex: 1, minWidth: 0, fontFamily: fonts.regular, fontSize: 16, paddingVertical: 8 },

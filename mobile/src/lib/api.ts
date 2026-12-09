@@ -147,7 +147,19 @@ export async function sendReply(threadId: string, messageId: string, body: strin
 
 export type AiProvider = { id: string; label: string };
 
+/** What the inbox shows when it is opened. "all" shows every email. */
+export type InboxView = {
+  mode: 'all' | 'chosen';
+  /** the saved categories that can still be used */
+  categories: string[];
+  important: boolean;
+  /** names of saved categories that were removed or switched off */
+  unavailable: string[];
+};
+
 export type AiSettings = {
+  /** the inbox view saved on the user's account, shared with the web app */
+  inbox_view: InboxView;
   /** the services the server has set up */
   providers: AiProvider[];
   /** the one in use; not in the list above if it is no longer set up */
@@ -164,6 +176,9 @@ export const saveAiProvider = (provider: string) =>
   request<AiSettings>('/api/ai/preference', { provider }, 'PUT');
 
 export const saveSorting = (enabled: boolean) => request<AiSettings>('/api/ai/sorting', { enabled }, 'PUT');
+
+export const saveInboxView = (view: { mode: 'all' } | { mode: 'chosen'; categories: string[]; important: boolean }) =>
+  request<AiSettings>('/api/ai/inbox-view', view, 'PUT');
 
 export type BuiltInCategory = {
   slug: string;
