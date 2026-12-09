@@ -1,7 +1,29 @@
 # Email Sender mobile app
 
-React Native app built with Expo (SDK 58), TypeScript and Expo Router. It uses the same
-Flask server as the web app.
+The phone app for Email Sender. Users sign in with Google, read their Gmail inbox, and use AI to
+sort it, write replies and write new emails. It uses the same Flask server as the web app
+(see `../server`), and what a user chooses in Settings is shared between the two apps.
+
+Built with React Native 0.88 and Expo SDK 58, TypeScript and Expo Router (React 19, React Compiler
+on). Colours and fonts (Geist) come from the Figma design, in light and dark.
+
+## What users can do
+
+- **Sign in** with Google in the phone's browser. The token is kept in the phone's keychain.
+- **Read the inbox**: pull to refresh, endless scroll, search, and a conversation screen with the messages.
+- **Sort the inbox with AI** (off until switched on in Settings): each conversation gets a category chip
+  and an Important chip, filled in as the answers arrive.
+- **Filter the inbox**: the Filter button opens a sheet of ticks (categories, and "Only important emails").
+  Chips under the header show what is ticked. If a filter finds too few emails in the first 40,
+  it says what it is doing and offers "Look further back".
+- **Choose a default view** (Settings, "Inbox view"): "All emails", or chosen categories and/or only
+  important. With a default set and nothing sorted yet, the inbox shows a "Finding your emails" card
+  while it reads and sorts, then the matches.
+- **Key information** for important and business conversations: a summary and the facts, with quotes.
+- **Reply with AI** and **write a new email with AI**: give instructions, edit the draft, send.
+- **Voice typing**: speak instead of typing instructions.
+- **Categories**: switch built-in categories off, add your own with a rule for the AI.
+- **AI service**: choose between the services the server has set up.
 
 ## Run on a real phone with Expo Go
 
@@ -86,10 +108,23 @@ In a web browser the mobile app has no microphone button.
 
 | Folder | Contents |
 |---|---|
-| `src/app` | Screens: sign in, inbox, conversation, new email |
-| `src/components` | Reply and new email composers, voice sheet, message card, shared parts |
-| `src/lib` | Server calls, sign-in state, voice typing, date and name helpers |
+| `src/app` | Screens: `sign-in`, `auth` (sign-in return), `index` (inbox), `thread/[id]`, `compose`, `settings`, `categories`, `category` |
+| `src/components` | Thread row, message card, composers, voice sheet, filter sheet, finding card, bottom sheets, shared parts |
+| `src/lib/api.ts` | Every call to the server, with types |
+| `src/lib/auth-context.tsx`, `session-store.ts` | Sign-in state and the token in the keychain |
+| `src/lib/sorting.tsx` | Asks the server to sort the listed conversations and keeps the labels |
+| `src/lib/inbox-filter.tsx` | The filter, the saved default view and how far to look |
+| `src/lib/use-threads.ts` | The inbox or search results, loaded page by page |
+| `src/lib/categories.tsx`, `use-ai-settings.ts`, `use-voice.ts` | Categories, AI settings and voice typing |
 | `src/constants` | Colours and fonts from the Figma design |
+
+The providers for sign-in, sorting, categories and the inbox filter sit in `src/app/_layout.tsx`,
+above the screens, so the labels and the filter stay while a conversation is open.
+
+## Run in a web browser
+
+`npm run web` opens the app in a browser. The browser cannot read the keychain, so sign-in
+does not persist there, and there is no microphone button. Use it only for a quick look at screens.
 
 ## Checks
 
