@@ -3,6 +3,7 @@
 import { createContext, useContext } from "react";
 
 import type { Contact, Tone, User } from "@/lib/api";
+import type { InboxFilter } from "@/lib/use-inbox-filter";
 import type { Sorting } from "@/lib/use-sorting";
 
 /** An unsent reply, kept while the user is elsewhere, such as in Settings. */
@@ -38,6 +39,8 @@ export type MailContextValue = {
   emails: Map<"new", SavedEmail>;
   /** the AI labels of the inbox */
   sorting: Sorting;
+  /** which emails the inbox list shows */
+  inbox: InboxFilter;
 };
 
 export const MailContext = createContext<MailContextValue | null>(null);

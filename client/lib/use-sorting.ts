@@ -32,6 +32,8 @@ export function useSorting() {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // how many listed conversations `observe` has looked at, so callers know the waiting ones are counted
+  const [seen, setSeen] = useState(0);
   const run = useRef<Run>(newRun());
   // asked for already, so a reload of the list does not ask again
   const tried = useRef(new Set<string>());
@@ -108,6 +110,7 @@ export function useSorting() {
   const observe = useCallback(
     (threads: ThreadSummary[], sortingEnabled: boolean, sort: boolean) => {
       setEnabled(sortingEnabled);
+      setSeen(threads.length);
       if (!sortingEnabled) {
         stop();
         setLabels(new Map());
@@ -159,7 +162,7 @@ export function useSorting() {
     setLabels(new Map());
   }, [stop]);
 
-  return { enabled, labels, pending, progress, error, attempt, observe, retry, reset, turnOff };
+  return { enabled, labels, pending, progress, error, attempt, seen, observe, retry, reset, turnOff };
 }
 
 export type Sorting = ReturnType<typeof useSorting>;

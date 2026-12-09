@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Icon } from "@/components/icon";
+import { CategoryChip } from "@/components/category-chip";
 import { Alert, ghostButton, secondaryButton } from "@/components/ui";
-import { ApiError, saveAiProvider, saveSorting, type AiProvider } from "@/lib/api";
+import { ApiError, saveAiProvider, saveInboxView, saveSorting, type AiProvider } from "@/lib/api";
 import { useMail } from "@/lib/mail-context";
 import { useAiSettings } from "@/lib/use-ai-settings";
 import { useCategories } from "@/lib/use-categories";
@@ -24,6 +25,7 @@ export function SettingsView() {
         <AiWriting ai={ai} />
         <InboxSorting ai={ai} />
         <CategoriesCard />
+        <InboxViewCard ai={ai} />
       </div>
     </div>
   );
@@ -261,6 +263,167 @@ function CategoriesCard() {
         <button type="button" onClick={reload} className={`${secondaryButton} self-start`}>
           Try again
         </button>
+      )}
+    </section>
+  );
+}
+
+type ViewChoice = { mode: "all" | "chosen"; categories: string[]; important: boolean };
+
+/**
+ * What the inbox shows when it opens: all emails, or chosen categories and/or only important ones.
+ * Saved at once. A choice with nothing ticked is not saved until something is ticked.
+ */
+function InboxViewCard({ ai }: { ai: Ai }) {
+  const router = useRouter();
+  const { settings, setSettings } = ai;
+  const { categories } = useCategories();
+  // what is shown while a choice is being made or saved; empty means the saved one
+  const [draft, setDraft] = useState<ViewChoice | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!settings) return null;
+
+  const saved = settings.inbox_view;
+  const view = draft ?? { mode: saved.mode, categories: saved.categories, important: saved.important };
+  const off = !settings.sorting_enabled;
+  const options = categories
+    ? [
+        ...categories.built_in.filter((item) => item.enabled).map((item) => ({ slug: item.slug, name: item.name, color: null })),
+        { slug: categories.other.slug, name: categories.other.name, color: null },
+        ...categories.own.filter((item) => item.enabled).map((item) => ({ slug: item.slug, name: item.name, color: item.color })),
+      ]
+    : [];
+
+  async function choose(next: ViewChoice) {
+    setError(null);
+    setDraft(next);
+    // nothing ticked yet: wait for the first tick
+    if (next.mode === "chosen" && !next.categories.length && !next.important) return;
+    setSaving(true);
+    try {
+      setSettings(
+        await saveInboxView(
+          next.mode === "all" ? { mode: "all" } : { mode: "chosen", categories: next.categories, important: next.important },
+        ),
+      );
+      setDraft(null);
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) router.replace("/login");
+      else {
+        setError("Could not save your choice. Your old choice is kept.");
+        setDraft(null);
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function tick(slug: string, on: boolean) {
+    const rest = view.categories.filter((item) => item !== slug);
+    void choose({ ...view, categories: on ? [...rest, slug] : rest });
+  }
+
+  const row = (on: boolean) =>
+    `flex cursor-pointer items-start gap-3 rounded-[10px] border px-4 py-3 has-focus-visible:ring-2 has-focus-visible:ring-accent ${
+      on ? "border-primary bg-primary-soft" : "border-line-strong hover:bg-subtle"
+    } ${off ? "cursor-not-allowed opacity-60" : ""}`;
+
+  return (
+    <section
+      aria-labelledby="inbox-view"
+      className="flex w-full flex-col gap-3.5 rounded-xl border border-line bg-surface p-6"
+    >
+      <div className="flex flex-col gap-1">
+        <h2 id="inbox-view" className="font-semibold">
+          Inbox view
+        </h2>
+        <p className="text-[13px] text-muted">Choose what your inbox shows when you open it.</p>
+      </div>
+
+      {off && (
+        <p className="rounded-lg bg-subtle p-3 text-[13px] text-muted">
+          Turn on Sort my inbox with AI to choose a default view. Filtering needs the categories the AI gives.
+        </p>
+      )}
+
+      <fieldset aria-busy={saving} disabled={off || saving} className="flex flex-col gap-2.5">
+        <legend className="sr-only">Inbox view</legend>
+        <label className={row(view.mode === "all")}>
+          <input
+            type="radio"
+            name="inbox-view"
+            checked={view.mode === "all"}
+            onChange={() => void choose({ mode: "all", categories: [], important: false })}
+            className="mt-0.5 size-4.5 accent-primary"
+          />
+          <span className="flex flex-col">
+            <span className="text-sm font-medium">All emails</span>
+            <span className="text-[13px] text-muted">Shows every email, the way it works today.</span>
+          </span>
+        </label>
+
+        <div className={row(view.mode === "chosen")}>
+          <input
+            id="inbox-view-chosen"
+            type="radio"
+            name="inbox-view"
+            checked={view.mode === "chosen"}
+            onChange={() => void choose({ mode: "chosen", categories: saved.categories, important: saved.important })}
+            className="mt-0.5 size-4.5 accent-primary"
+          />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <label htmlFor="inbox-view-chosen" className="flex flex-col">
+              <span className="text-sm font-medium">Chosen categories</span>
+              <span className="text-[13px] text-muted">
+                Opens already filtered. The first time may take a moment while the AI sorts your emails.
+              </span>
+            </label>
+
+            {view.mode === "chosen" && (
+              <div className="mt-3 flex flex-col border-t border-line pt-2">
+                {!categories && <p className="py-2 text-[13px] text-muted">Loading your categories…</p>}
+                {options.map((option) => (
+                  <label key={option.slug} className="flex min-h-9 cursor-pointer items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={view.categories.includes(option.slug)}
+                      onChange={(event) => tick(option.slug, event.target.checked)}
+                      className="size-4.5 accent-primary"
+                    />
+                    <CategoryChip name={option.name} color={option.color} />
+                  </label>
+                ))}
+                <label className="mt-1 flex cursor-pointer items-start gap-2.5 border-t border-line pt-2.5">
+                  <input
+                    type="checkbox"
+                    checked={view.important}
+                    onChange={(event) => void choose({ ...view, important: event.target.checked })}
+                    className="mt-0.5 size-4.5 accent-primary"
+                  />
+                  <span className="flex flex-col">
+                    <span className="text-sm">Only important emails</span>
+                    <span className="text-xs text-muted">Only emails the AI marked as important</span>
+                  </span>
+                </label>
+                {!view.categories.length && !view.important && (
+                  <p className="mt-2 text-xs text-muted">Tick at least one to save this choice.</p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </fieldset>
+
+      {saved.mode === "chosen" && saved.unavailable.length > 0 && (
+        <p className="text-xs text-warning">
+          {saved.unavailable.join(", ")} {saved.unavailable.length > 1 ? "are" : "is"} not available any more and left out.
+        </p>
+      )}
+      {error && <Alert>{error}</Alert>}
+      {!off && !error && (
+        <p className="text-xs text-muted">Saved at once. The same choice is used on the web and on your phone.</p>
       )}
     </section>
   );

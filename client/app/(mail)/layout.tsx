@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { FilterChips, FilterMenu } from "@/components/filter-menu";
 import { Icon } from "@/components/icon";
-import { ThreadList } from "@/components/thread-list";
+import { ThreadList, ThreadListSkeleton } from "@/components/thread-list";
 import { TopBar } from "@/components/top-bar";
 import { Alert, EmptyState, primaryButton, secondaryButton } from "@/components/ui";
 import { getCurrentUser, logout, type User } from "@/lib/api";
 import { MailContext, type SavedEmail, type SavedReply } from "@/lib/mail-context";
+import { useInboxFilter } from "@/lib/use-inbox-filter";
 import { useSorting } from "@/lib/use-sorting";
 
 /**
@@ -32,6 +34,7 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
   const [query, setQuery] = useState("");
   const [reloads, setReloads] = useState(0);
   const sorting = useSorting();
+  const inbox = useInboxFilter(user !== null, reloads);
 
   // coming back to the inbox looks for new mail
   const [lastPath, setLastPath] = useState(pathname);
@@ -84,7 +87,7 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
   }
 
   return (
-    <MailContext.Provider value={{ user, refreshInbox, drafts, emails, sorting }}>
+    <MailContext.Provider value={{ user, refreshInbox, drafts, emails, sorting, inbox }}>
       <div className="flex h-dvh flex-col">
         <TopBar
           user={user}
@@ -112,16 +115,39 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
           >
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3.5">
               <h2 className="text-xl font-semibold">{query ? "Search results" : "Inbox"}</h2>
-              {sorting.progress && !query && (
+              {sorting.progress && !query && !inbox.active && (
                 <span role="status" className="ml-auto text-xs font-medium text-primary-text">
                   Sorting {sorting.progress.done} of {sorting.progress.total}…
                 </span>
               )}
-              <Link href="/compose" className={`${primaryButton} ${sorting.progress && !query ? "" : "ml-auto"}`}>
+              {inbox.sortingEnabled && inbox.options.length > 0 && (
+                <span className={sorting.progress && !query && !inbox.active ? "" : "ml-auto"}>
+                  <FilterMenu inbox={inbox} />
+                </span>
+              )}
+              <Link
+                href="/compose"
+                className={`${primaryButton} ${inbox.sortingEnabled && inbox.options.length > 0 ? "" : sorting.progress && !query ? "" : "ml-auto"}`}
+              >
                 <Icon name="pencil" />
                 New email
               </Link>
             </div>
+            <FilterChips inbox={inbox} />
+            {inbox.note && (
+              <div role="status" className="flex items-start gap-2 border-b border-line bg-primary-soft px-4 py-2.5 text-[13px] text-primary-text">
+                <Icon name="alert" className="mt-0.5 size-4" />
+                <p className="min-w-0 flex-1">
+                  {inbox.note}{" "}
+                  <Link href="/settings" className="font-medium underline">
+                    Change default
+                  </Link>
+                </p>
+                <button type="button" aria-label="Dismiss" onClick={inbox.dismissNote} className="shrink-0">
+                  <Icon name="x" className="size-4" />
+                </button>
+              </div>
+            )}
             {sorting.error && !query && (
               <div role="alert" className="flex items-center gap-2 bg-danger-soft px-4 py-2 text-xs text-danger">
                 <Icon name="alert" />
@@ -131,13 +157,17 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
                 </button>
               </div>
             )}
-            <ThreadList
-              key={query}
-              query={query}
-              reloads={reloads}
-              onReload={refreshInbox}
-              onClearSearch={() => setQuery("")}
-            />
+            {inbox.ready ? (
+              <ThreadList
+                key={query}
+                query={query}
+                reloads={reloads}
+                onReload={refreshInbox}
+                onClearSearch={() => setQuery("")}
+              />
+            ) : (
+              <ThreadListSkeleton />
+            )}
           </nav>
           <main className={`min-w-0 flex-1 flex-col md:flex ${reading || settings ? "flex" : "hidden"}`}>
             {children}

@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { FindingCard, FindingStrip, NothingFound, PlaceholderRows } from "@/components/finding";
 import { Icon } from "@/components/icon";
 import { LabelChips } from "@/components/label-chips";
 import { Alert, Avatar, EmptyState, secondaryButton } from "@/components/ui";
 import { ApiError, getThreads, type ThreadSummary } from "@/lib/api";
 import { initials, senderName, shortDate } from "@/lib/format";
 import { useMail } from "@/lib/mail-context";
+import { describe, matches } from "@/lib/use-inbox-filter";
 
 /**
  * One list of conversations. Give it `key={query}` so a new search starts fresh.
@@ -34,8 +36,9 @@ export function ThreadList({
   const [error, setError] = useState<string | null>(null);
   // null until a page has been loaded
   const [sortingEnabled, setSortingEnabled] = useState<boolean | null>(null);
-  const { sorting } = useMail();
+  const { sorting, inbox } = useMail();
   const { observe, attempt } = sorting;
+  const active = inbox.active;
   // true once "Load more" was used: a reload must then keep the older pages
   const extended = useRef(false);
 
@@ -70,29 +73,61 @@ export function ThreadList({
     };
   }, [query, reloads, showError]);
 
-  // only the inbox is sorted; search results just show the labels they already have
+  // only the inbox is sorted; search results just show the labels they already have,
+  // unless a filter needs them to be sorted
   useEffect(() => {
-    if (sortingEnabled !== null) observe(threads, sortingEnabled, !query);
-  }, [threads, sortingEnabled, query, attempt, observe]);
+    if (sortingEnabled !== null) observe(threads, sortingEnabled, !query || active);
+  }, [threads, sortingEnabled, query, active, attempt, observe]);
 
-  async function loadMore(pageToken: string) {
-    setLoading(true);
+  const loadMore = useCallback(
+    async (pageToken: string) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const page = await getThreads(query, pageToken);
+        extended.current = true;
+        setSortingEnabled(page.sorting_enabled);
+        setThreads((shown) => {
+          // new mail can shift the pages, so skip conversations already listed
+          const ids = new Set(shown.map((thread) => thread.id));
+          return [...shown, ...page.threads.filter((thread) => !ids.has(thread.id))];
+        });
+        setNextPage(page.next_page_token);
+      } catch (cause) {
+        showError(cause);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [query, showError],
+  );
+
+  // the label a row shows: the one that just arrived, unless a newer message made it out of date
+  function labelOf(thread: ThreadSummary) {
+    const arrived = sorting.labels.get(thread.id);
+    const label = arrived?.last_message_id === thread.last_message_id ? arrived : thread.label;
+    return sorting.enabled ? label : null;
+  }
+
+  const visible = active ? threads.filter((thread) => matches(labelOf(thread), inbox.filter)) : threads;
+  const checked = threads.filter((thread) => labelOf(thread)).length;
+  // every listed conversation has been looked at and none is waiting for the AI
+  const settled = sorting.seen === threads.length && sorting.pending.size === 0 && sorting.progress === null;
+  // a filter looks at one more page while it has too few matches and has not looked far enough
+  const wantMore =
+    active && !!nextPage && !loading && !error && !sorting.error && settled && visible.length < inbox.scan.enough && threads.length < inbox.scan.limit;
+  const finding = active && !error && !sorting.error && (loading || !settled || wantMore);
+
+  useEffect(() => {
+    if (!wantMore || !nextPage) return;
+    // a turn later, so a repeated run of this effect asks only once
+    const timer = setTimeout(() => void loadMore(nextPage), 0);
+    return () => clearTimeout(timer);
+  }, [wantMore, nextPage, loadMore]);
+
+  function lookFurther() {
     setError(null);
-    try {
-      const page = await getThreads(query, pageToken);
-      extended.current = true;
-      setSortingEnabled(page.sorting_enabled);
-      setThreads((shown) => {
-        // new mail can shift the pages, so skip conversations already listed
-        const ids = new Set(shown.map((thread) => thread.id));
-        return [...shown, ...page.threads.filter((thread) => !ids.has(thread.id))];
-      });
-      setNextPage(page.next_page_token);
-    } catch (cause) {
-      showError(cause);
-    } finally {
-      setLoading(false);
-    }
+    inbox.lookFurther(threads.length, visible.length);
   }
 
   function retry() {
@@ -102,7 +137,17 @@ export function ThreadList({
   }
 
   if (!threads.length) {
-    if (loading) return <Skeleton />;
+    if (loading) {
+      // with a filter, the first page is the first step of finding its emails
+      return active ? (
+        <>
+          <FindingCard name={describe(inbox.filter, inbox.options)} loaded={0} checked={0} found={0} onShowAll={inbox.clear} />
+          <PlaceholderRows count={2} />
+        </>
+      ) : (
+        <ThreadListSkeleton />
+      );
+    }
     if (error) {
       return (
         <EmptyState
@@ -145,16 +190,60 @@ export function ThreadList({
           <Alert>{error}</Alert>
         </div>
       )}
+      {active && finding && visible.length === 0 && (
+        <>
+          <FindingCard
+            name={describe(inbox.filter, inbox.options)}
+            loaded={threads.length}
+            checked={checked}
+            found={0}
+            onShowAll={inbox.clear}
+          />
+          <PlaceholderRows count={2} />
+        </>
+      )}
+      {active && finding && visible.length > 0 && (
+        <FindingStrip checked={checked} limit={inbox.scan.limit} found={visible.length} />
+      )}
+      {active && !finding && visible.length === 0 && sorting.error && (
+        <EmptyState
+          icon="alert"
+          danger
+          title="Sorting stopped"
+          action={
+            <button type="button" onClick={sorting.retry} className={secondaryButton}>
+              <Icon name="undo" />
+              Try again
+            </button>
+          }
+        >
+          {sorting.error}
+        </EmptyState>
+      )}
+      {active && error && visible.length === 0 && nextPage && (
+        <div className="flex justify-center p-3">
+          <button type="button" onClick={lookFurther} className={secondaryButton}>
+            <Icon name="undo" />
+            Try again
+          </button>
+        </div>
+      )}
+      {active && !finding && visible.length === 0 && !sorting.error && !error && (
+        <NothingFound
+          name={describe(inbox.filter, inbox.options)}
+          checked={threads.length}
+          canLookFurther={!!nextPage}
+          onLookFurther={lookFurther}
+          onShowAll={inbox.clear}
+        />
+      )}
       <ul>
-        {threads.map((thread) => {
+        {visible.map((thread) => {
           const selected = thread.id === threadId;
-          const arrived = sorting.labels.get(thread.id);
-          // a label for an older message no longer counts
-          const label = arrived?.last_message_id === thread.last_message_id ? arrived : thread.label;
-          const shownLabel = sorting.enabled ? label : null;
+          const shownLabel = labelOf(thread);
           const waiting = !shownLabel && !query && sorting.pending.has(thread.id);
           return (
-            <li key={thread.id} className="border-b border-line">
+            <li key={thread.id} className={`border-b border-line ${active ? "row-in" : ""}`}>
               <Link
                 href={`/inbox/${thread.id}`}
                 aria-current={selected ? "page" : undefined}
@@ -198,7 +287,14 @@ export function ThreadList({
           );
         })}
       </ul>
-      {(loading || nextPage) && (
+      {active && !finding && visible.length > 0 && nextPage && (
+        <div className="flex justify-center p-3">
+          <button type="button" onClick={lookFurther} className={secondaryButton}>
+            Look further back
+          </button>
+        </div>
+      )}
+      {!active && (loading || nextPage) && (
         <div className="flex justify-center p-3">
           <button
             type="button"
@@ -214,7 +310,7 @@ export function ThreadList({
   );
 }
 
-function Skeleton() {
+export function ThreadListSkeleton() {
   return (
     <div role="status">
       <span className="sr-only">Loading your mail…</span>

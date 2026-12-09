@@ -236,8 +236,21 @@ export type AiSettings = {
   selected: string;
   /** whether the inbox may be sorted, which sends email text to the service */
   sorting_enabled: boolean;
+  /** what the inbox shows when it opens */
+  inbox_view: InboxView;
   /** whether the server can turn speech into text */
   voice_available: boolean;
+};
+
+/**
+ * The saved choice for the opening view of the inbox. `categories` holds the slugs still in use,
+ * `unavailable` the names of the chosen ones that were switched off or removed since.
+ */
+export type InboxView = {
+  mode: "all" | "chosen";
+  categories: string[];
+  important: boolean;
+  unavailable: string[];
 };
 
 export function getAiSettings(): Promise<AiSettings> {
@@ -257,6 +270,16 @@ export function saveSorting(enabled: boolean): Promise<AiSettings> {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ enabled }),
+  });
+}
+
+export function saveInboxView(
+  view: { mode: "all" } | { mode: "chosen"; categories: string[]; important: boolean },
+): Promise<AiSettings> {
+  return request<AiSettings>("/api/ai/inbox-view", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(view),
   });
 }
 
