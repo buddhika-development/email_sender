@@ -1,0 +1,6 @@
+{$API_DOMAIN} {
+	reverse_proxy api:5000 {
+		# pass the inbox sorting answers on as they arrive
+		flush_interval -1
+	}
+}
