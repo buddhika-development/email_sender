@@ -1,23 +1,28 @@
 {
   "expo": {
-    "name": "Email Sender",
-    "slug": "email-sender",
+    "name": "Mail Sync",
+    "slug": "mail-sync",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "emailsender",
+    "scheme": "mailsync",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "com.buddhika.mailsync",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#4f46e5",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
+      ]
     },
     "web": {
       "output": "server",
@@ -38,14 +43,27 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Email Sender uses the microphone to turn what you say into text.",
+          "microphonePermission": "Mail Sync uses the microphone to turn what you say into text.",
           "enableBackgroundPlayback": false
         }
-      ]
+      ],
+      "expo-asset",
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "c6133da9-cf69-46df-bfb3-1e232643d15d"
+      }
+    },
+    "owner": "buddhika-madusanka-experiment"
   }
 }
