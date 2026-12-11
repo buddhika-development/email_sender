@@ -182,7 +182,7 @@ export function EmailComposer() {
         <p className="text-[15px] font-semibold">New email</p>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-215 flex-col gap-3 p-3 md:px-8 md:py-6">
           <h1 className="text-xl font-semibold max-md:sr-only">New email</h1>
           {sentTo && <Alert kind="success">Email sent to {sentTo}.</Alert>}

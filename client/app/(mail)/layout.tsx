@@ -108,8 +108,10 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
         <div className="flex min-h-0 flex-1">
           <nav
             aria-label="Conversations"
-            // hidden, not removed, on the settings page, so the list is not loaded again
-            className={`w-full flex-col overflow-y-auto bg-surface md:w-80 md:shrink-0 md:border-r md:border-line lg:w-95 ${
+            // hidden, not removed, on the settings page, so the list is not loaded again.
+            // "relative" keeps the rows' screen-reader text inside this scrolling area,
+            // or it stretches the whole page
+            className={`relative w-full flex-col overflow-y-auto bg-surface md:w-80 md:shrink-0 md:border-r md:border-line lg:w-95 ${
               settings ? "hidden" : reading ? "hidden md:flex" : "flex"
             }`}
           >

@@ -87,7 +87,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
         <p className="min-w-0 truncate text-[15px] font-semibold">{subject}</p>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-215 flex-col gap-4 p-3 md:px-8 md:py-6">
           {!thread && !error && (
             <p role="status" className="text-sm text-muted">
