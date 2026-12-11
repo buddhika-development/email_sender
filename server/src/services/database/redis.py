@@ -46,28 +46,28 @@ def _failed(action: str, error: Exception) -> None:
     logger.warning(f"Could not {action}: {error!r}")
 
 
-def _key(user_id: int, query: str | None, page_token: str | None) -> str:
-    # one entry for every search and page
-    digest = hashlib.sha256(json.dumps([query, page_token]).encode()).hexdigest()
+def _key(user_id: int, folder: str, query: str | None, page_token: str | None) -> str:
+    # one entry for every folder, search and page
+    digest = hashlib.sha256(json.dumps([folder, query, page_token]).encode()).hexdigest()
     return f"inbox:{user_id}:{digest}"
 
 
-def get_thread_list(user_id: int, query: str | None, page_token: str | None) -> dict | None:
+def get_thread_list(user_id: int, folder: str, query: str | None, page_token: str | None) -> dict | None:
     if _paused():
         return None
     try:
-        value = _client.get(_key(user_id, query, page_token))
+        value = _client.get(_key(user_id, folder, query, page_token))
         return json.loads(decrypt(value)) if value else None
     except (redis.RedisError, InvalidToken, ValueError) as error:
         _failed("read the email list from the cache", error)
         return None
 
 
-def save_thread_list(user_id: int, query: str | None, page_token: str | None, data: dict) -> None:
+def save_thread_list(user_id: int, folder: str, query: str | None, page_token: str | None, data: dict) -> None:
     if _paused():
         return
     try:
-        _client.set(_key(user_id, query, page_token), encrypt(json.dumps(data)), ex=THREAD_LIST_TTL)
+        _client.set(_key(user_id, folder, query, page_token), encrypt(json.dumps(data)), ex=THREAD_LIST_TTL)
     except (redis.RedisError, ValueError) as error:
         _failed("cache the email list", error)
 

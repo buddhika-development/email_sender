@@ -6,12 +6,14 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AccountSheet } from '@/components/account-sheet';
 import { FilterSheet } from '@/components/filter-sheet';
 import { DefaultNote, FilterChips, FindingCard, FindingStrip, NothingFound } from '@/components/finding';
+import { FolderSheet } from '@/components/folder-sheet';
 import { Icon } from '@/components/icon';
 import { SortingNotice } from '@/components/sorting-notice';
 import { ThreadRow, ThreadSkeleton } from '@/components/thread-row';
 import { Alert, AppText, Avatar, Button, EmptyState } from '@/components/ui';
 import { fonts, useTheme } from '@/constants/theme';
 import { useAuth } from '@/lib/auth-context';
+import { folderOf, type Folder } from '@/lib/folders';
 import { initials } from '@/lib/format';
 import { describe, matches, useInboxFilter } from '@/lib/inbox-filter';
 import { useSorting } from '@/lib/sorting';
@@ -21,6 +23,8 @@ export default function InboxScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { user, signOut } = useAuth();
+  const [folder, setFolder] = useState<Folder>('inbox');
+  const [choosing, setChoosing] = useState(false);
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -28,17 +32,23 @@ export default function InboxScreen() {
   const [filtering, setFiltering] = useState(false);
   const search = useRef<ComponentRef<typeof TextInput>>(null);
   const { threads, sortingEnabled, nextPage, loading, refreshing, loadingMore, error, load, refresh, retry, loadMore } =
-    useThreads(query);
+    useThreads(folder, query);
   const sorting = useSorting();
   const { observe, attempt } = sorting;
   const inbox = useInboxFilter();
-  const { active, reload: reloadFilter } = inbox;
+  const { reload: reloadFilter } = inbox;
+  const here = folderOf(folder);
+  // sorting, labels and the filter belong to the inbox
+  const inInbox = folder === 'inbox';
+  const active = inInbox && inbox.active;
+  // only the inbox waits for the saved view
+  const ready = inbox.ready || !inInbox;
 
   // only the inbox is sorted; search results just show the labels they already have,
   // unless a filter needs them to be sorted
   useEffect(() => {
-    if (sortingEnabled !== null && inbox.ready) observe(threads, sortingEnabled, !query || active);
-  }, [threads, sortingEnabled, query, active, inbox.ready, attempt, observe]);
+    if (inInbox && sortingEnabled !== null && inbox.ready) observe(threads, sortingEnabled, !query || active);
+  }, [inInbox, threads, sortingEnabled, query, active, inbox.ready, attempt, observe]);
 
   // also runs when coming back from a conversation, which looks for new mail
   // and for changes made in Settings
@@ -54,9 +64,9 @@ export default function InboxScreen() {
     (thread: (typeof threads)[number]) => {
       const arrived = sorting.labels.get(thread.id);
       const label = arrived?.last_message_id === thread.last_message_id ? arrived : thread.label;
-      return sorting.enabled ? label : null;
+      return inInbox && sorting.enabled ? label : null;
     },
-    [sorting.labels, sorting.enabled],
+    [inInbox, sorting.labels, sorting.enabled],
   );
 
   const visible = active ? threads.filter((thread) => matches(labelOf(thread), inbox.filter)) : threads;
@@ -100,13 +110,20 @@ export default function InboxScreen() {
     Keyboard.dismiss();
   }
 
+  function chooseFolder(next: Folder) {
+    setChoosing(false);
+    if (next === folder) return;
+    cancelSearch();
+    setFolder(next);
+  }
+
   if (!user) return null;
 
   const filterCount = inbox.filter.categories.length + (inbox.filter.important ? 1 : 0);
 
   function empty() {
     // the settings say whether to show everything, so wait for them
-    if (!inbox.ready) return <ThreadSkeleton />;
+    if (!ready) return <ThreadSkeleton />;
     // with a filter, the messages are shown above the list
     if (threads.length > 0) return undefined;
     if (loading) {
@@ -133,9 +150,9 @@ export default function InboxScreen() {
     }
     return (
       <EmptyState
-        icon="search"
-        title="No messages found"
-        message={query ? `Nothing matches “${query}”.` : 'Your inbox is empty.'}
+        icon={query || inInbox ? 'search' : 'send'}
+        title={query || inInbox ? 'No messages found' : 'Nothing sent yet'}
+        message={query ? `Nothing matches “${query}”.` : inInbox ? 'Your inbox is empty.' : 'Emails you send appear here.'}
         action={query ? { label: 'Clear search', icon: 'x', onPress: cancelSearch } : undefined}
       />
     );
@@ -192,10 +209,19 @@ export default function InboxScreen() {
     <SafeAreaView style={[styles.flex, { backgroundColor: theme.surface }]} edges={['top', 'left', 'right']}>
       <View style={[styles.header, { borderBottomColor: theme.border }]}>
         <View style={styles.titleRow}>
-          <AppText variant="largeTitle" style={styles.flex}>
-            {query ? 'Search results' : 'Inbox'}
-          </AppText>
-          {inbox.sortingEnabled && (
+          <View style={styles.flex}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${query ? 'Search results' : here.name}. Change folder`}
+              onPress={() => setChoosing(true)}
+              style={({ pressed }) => [styles.title, pressed && styles.pressed]}>
+              <AppText variant="largeTitle" numberOfLines={1} style={styles.titleText}>
+                {query ? 'Search results' : here.name}
+              </AppText>
+              <Icon name="chevron" color={theme.muted} size={22} />
+            </Pressable>
+          </View>
+          {inInbox && inbox.sortingEnabled && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={active ? `Filter, ${filterCount} ticked` : 'Filter'}
@@ -240,9 +266,9 @@ export default function InboxScreen() {
               returnKeyType="search"
               autoCapitalize="none"
               autoCorrect={false}
-              placeholder="Search your inbox"
+              placeholder={here.search}
               placeholderTextColor={theme.muted}
-              accessibilityLabel="Search your inbox"
+              accessibilityLabel={here.search}
               style={[styles.searchInput, { color: theme.text }]}
             />
             {input !== '' && (
@@ -270,7 +296,7 @@ export default function InboxScreen() {
           onClear={inbox.clear}
         />
       )}
-      {inbox.note && (
+      {inInbox && inbox.note && (
         <DefaultNote
           message={inbox.note}
           onChange={() => router.push('/settings')}
@@ -278,10 +304,12 @@ export default function InboxScreen() {
         />
       )}
       {/* with a filter, the finding card says how far the sorting is */}
-      {!query && !active && <SortingNotice progress={sorting.progress} error={sorting.error} onRetry={sorting.retry} />}
+      {inInbox && !query && !active && <SortingNotice progress={sorting.progress} error={sorting.error} onRetry={sorting.retry} />}
 
       <FlatList
-        data={inbox.ready ? visible : []}
+        // another folder starts at the top
+        key={folder}
+        data={ready ? visible : []}
         keyExtractor={(thread) => thread.id}
         renderItem={({ item }) => {
           const label = labelOf(item);
@@ -289,8 +317,9 @@ export default function InboxScreen() {
             <ThreadRow
               thread={item}
               label={label}
-              waiting={!label && !query && sorting.pending.has(item.id)}
-              onPress={() => router.push({ pathname: '/thread/[id]', params: { id: item.id } })}
+              waiting={inInbox && !label && !query && sorting.pending.has(item.id)}
+              sent={folder === 'sent'}
+              onPress={() => router.push({ pathname: '/thread/[id]', params: { id: item.id, folder } })}
             />
           );
         }}
@@ -338,6 +367,8 @@ export default function InboxScreen() {
 
       {filtering && <FilterSheet onClose={() => setFiltering(false)} />}
 
+      <FolderSheet visible={choosing} current={folder} onChoose={chooseFolder} onClose={() => setChoosing(false)} />
+
       <AccountSheet
         user={user}
         visible={account}
@@ -359,6 +390,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   header: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12, gap: 12, borderBottomWidth: 1 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  title: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', maxWidth: '100%', gap: 6, minHeight: 44 },
+  titleText: { flexShrink: 1 },
   filter: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12 },
   badge: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
   badgeText: { lineHeight: 16, fontSize: 12 },

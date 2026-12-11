@@ -20,6 +20,7 @@ on). Colours and fonts (Geist) come from the Figma design, in light and dark.
   important. With a default set and nothing sorted yet, the inbox shows a "Finding your emails" card
   while it reads and sorts, then the matches.
 - **Key information** for important and business conversations: a summary and the facts, with quotes.
+- **Sent**: tap the "Inbox" title to see the emails you sent, with who each one went to.
 - **Reply with AI** and **write a new email with AI**: give instructions, edit the draft, send.
 - **Voice typing**: speak instead of typing instructions.
 - **Categories**: switch built-in categories off, add your own with a rule for the AI.

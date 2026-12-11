@@ -10,16 +10,21 @@ export function ThreadRow({
   thread,
   label,
   waiting,
+  sent,
   onPress,
 }: {
   thread: ThreadSummary;
   label: Label | null;
   /** the AI is about to say what this conversation is */
   waiting: boolean;
+  /** a row in Sent is about who it went to */
+  sent: boolean;
   onPress: () => void;
 }) {
   const theme = useTheme();
-  const name = senderName(thread.from) + (thread.message_count > 1 ? ` (${thread.message_count})` : '');
+  const person = sent ? (thread.to[0] ?? '') : thread.from;
+  const who = sent ? `To: ${thread.to.join(', ') || '(no recipient)'}` : senderName(thread.from);
+  const name = who + (thread.message_count > 1 ? ` (${thread.message_count})` : '');
   const strong = thread.unread ? { fontFamily: fonts.semibold } : { fontFamily: fonts.medium };
 
   return (
@@ -28,7 +33,7 @@ export function ThreadRow({
       accessibilityHint="Opens the conversation"
       onPress={onPress}
       style={({ pressed }) => [styles.row, { borderBottomColor: theme.border }, pressed && { backgroundColor: theme.subtle }]}>
-      <Avatar initials={initials(thread.from)} />
+      <Avatar initials={initials(person)} />
       <View style={styles.text}>
         <View style={styles.top}>
           <AppText variant="subhead" numberOfLines={1} style={[styles.flex, strong]}>

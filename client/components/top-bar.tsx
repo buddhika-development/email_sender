@@ -9,16 +9,18 @@ import { Avatar, ghostButton, Logo, secondaryButton } from "@/components/ui";
 import type { User } from "@/lib/api";
 import { initials } from "@/lib/format";
 
-/** Logo, inbox search and account. On a phone the search moves to its own row. */
+/** Logo, mail search and account. On a phone the search moves to its own row. */
 export function TopBar({
   user,
   onSearch,
   query,
+  searchLabel,
   onSignOut,
   className = "",
 }: {
   user: User;
   query: string;
+  searchLabel: string;
   onSearch: (query: string) => void;
   onSignOut: () => void;
   className?: string;
@@ -69,8 +71,8 @@ export function TopBar({
             setInput(event.target.value);
             if (!event.target.value) onSearch("");
           }}
-          placeholder="Search your inbox"
-          aria-label="Search your inbox"
+          placeholder={searchLabel}
+          aria-label={searchLabel}
           className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none"
         />
       </form>

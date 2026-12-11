@@ -15,7 +15,7 @@ import { useCategories } from "@/lib/use-categories";
 export function SettingsView() {
   const ai = useAiSettings();
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className="relative min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-160 flex-col items-start gap-4 p-3 md:py-8">
         <Link href="/inbox" className={`${ghostButton} hover:bg-subtle hover:text-ink`}>
           <Icon name="back" />

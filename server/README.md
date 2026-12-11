@@ -81,8 +81,8 @@ Every route starts with `/api`. Signed-in routes take the session cookie (web) o
 | `GET /auth/google/login`, `GET /auth/google/callback` | Start and finish Google sign-in |
 | `POST /auth/mobile/token` | Mobile swaps its one-time code for a token |
 | `GET /auth/me`, `POST /auth/logout` | The signed-in user, sign out |
-| `GET /gmail/threads` | Inbox page, or search results (`?q=`), with saved labels |
-| `GET /gmail/threads/<id>` | One conversation |
+| `GET /gmail/threads` | A page of the inbox or of sent mail (`?folder=sent`), or search results (`?q=`). The inbox has saved labels |
+| `GET /gmail/threads/<id>` | One conversation, without drafts and deleted messages |
 | `POST /gmail/threads/labels` | Sort up to 20 conversations; streams one JSON line per email |
 | `POST /gmail/threads/<id>/key-info` | Key facts of an important or business conversation |
 | `POST /gmail/threads/<id>/draft`, `POST /gmail/threads/<id>/reply` | Write a reply, send a reply |
@@ -99,7 +99,7 @@ Every route starts with `/api`. Signed-in routes take the session cookie (web) o
   back one answer per email. Answers are saved in PostgreSQL (`thread_labels`), so an email
   is sorted once, and again only when a newer message arrives. One sorting request runs per
   user at a time, and only two AI requests run at once on the server.
-- **Cache.** The inbox list is kept in Redis for 5 minutes, encrypted. Counters and locks
+- **Cache.** Email lists are kept in Redis for 5 minutes, encrypted. Counters and locks
   (sorting lock, voice time per day) also live in Redis. Without Redis the server still works,
   but the list is not cached and voice is refused.
 - **AI services.** Each service sits behind one interface in `src/services/llms`, so a new

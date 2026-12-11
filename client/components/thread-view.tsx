@@ -10,13 +10,15 @@ import { MessageCard } from "@/components/message-card";
 import { ReplyComposer, type Mode } from "@/components/reply-composer";
 import { Alert, EmptyState, primaryButton, secondaryButton } from "@/components/ui";
 import { ApiError, getThread, type Thread } from "@/lib/api";
+import { folderOf } from "@/lib/folders";
 import { senderAddress, senderName } from "@/lib/format";
 import { useMail } from "@/lib/mail-context";
 
 /** One open conversation with its reply box. */
 export function ThreadView({ threadId }: { threadId: string }) {
   const router = useRouter();
-  const { user, refreshInbox, drafts } = useMail();
+  const { user, folder, refreshInbox, drafts } = useMail();
+  const back = folderOf(folder);
   const [thread, setThread] = useState<Thread | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
@@ -81,13 +83,13 @@ export function ThreadView({ threadId }: { threadId: string }) {
   return (
     <>
       <div className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-3 md:hidden">
-        <Link href="/inbox" aria-label="Back to inbox" className="rounded-lg p-1.5">
+        <Link href={back.href} aria-label={back.back} className="rounded-lg p-1.5">
           <Icon name="back" className="size-5.5" />
         </Link>
         <p className="min-w-0 truncate text-[15px] font-semibold">{subject}</p>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-215 flex-col gap-4 p-3 md:px-8 md:py-6">
           {!thread && !error && (
             <p role="status" className="text-sm text-muted">
@@ -100,9 +102,9 @@ export function ThreadView({ threadId }: { threadId: string }) {
               danger
               title="Could not open this email"
               action={
-                <Link href="/inbox" className={secondaryButton}>
+                <Link href={back.href} className={secondaryButton}>
                   <Icon name="back" />
-                  Back to inbox
+                  {back.back}
                 </Link>
               }
             >
@@ -116,7 +118,9 @@ export function ThreadView({ threadId }: { threadId: string }) {
                 <p className="text-[13px] break-words text-muted">{summary(thread, user.email)}</p>
               </div>
               {error && <Alert>{error}</Alert>}
-              <KeyInfoPanel threadId={thread.id} lastMessageId={thread.messages.at(-1)?.id ?? ""} />
+              {folder === "inbox" && (
+                <KeyInfoPanel threadId={thread.id} lastMessageId={thread.messages.at(-1)?.id ?? ""} />
+              )}
               {thread.messages.map((message) => {
                 const open = toggled[message.id] ?? openByDefault;
                 return (

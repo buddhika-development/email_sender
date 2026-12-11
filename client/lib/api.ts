@@ -1,3 +1,5 @@
+import type { Folder } from "@/lib/folders";
+
 export type User = {
   email: string;
   name: string | null;
@@ -19,6 +21,8 @@ export type ThreadSummary = {
   id: string;
   subject: string;
   from: string;
+  /** who it was addressed to; the Sent list shows these */
+  to: string[];
   snippet: string;
   date: number;
   unread: boolean;
@@ -105,8 +109,8 @@ function shared<T>(key: string, start: () => Promise<T>): Promise<T> {
   return promise;
 }
 
-export function getThreads(query: string, pageToken?: string): Promise<ThreadPage> {
-  const params = new URLSearchParams();
+export function getThreads(folder: Folder, query: string, pageToken?: string): Promise<ThreadPage> {
+  const params = new URLSearchParams({ folder });
   if (query) params.set("q", query);
   if (pageToken) params.set("pageToken", pageToken);
   return requestOnce<ThreadPage>(`/api/gmail/threads?${params}`);

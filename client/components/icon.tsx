@@ -15,6 +15,7 @@ const PATHS = {
   x: <path d="M18 6 6 18M6 6l12 12" />,
   logout: <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5M21 12H9" /></>,
   chevron: <path d="m6 9 6 6 6-6" />,
+  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   filter: <path d="M3 5h18l-7 8v6l-4 2v-8z" />,
   loader: <path d="M12 3a9 9 0 1 0 9 9" />,
   inbox: <><path d="M3 13l3-8h12l3 8v6H3z" /><path d="M3 13h5l1 3h6l1-3h5" /></>,

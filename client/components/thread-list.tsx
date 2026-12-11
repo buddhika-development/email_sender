@@ -9,20 +9,23 @@ import { Icon } from "@/components/icon";
 import { LabelChips } from "@/components/label-chips";
 import { Alert, Avatar, EmptyState, secondaryButton } from "@/components/ui";
 import { ApiError, getThreads, type ThreadSummary } from "@/lib/api";
+import type { Folder } from "@/lib/folders";
 import { initials, senderName, shortDate } from "@/lib/format";
 import { useMail } from "@/lib/mail-context";
 import { describe, matches } from "@/lib/use-inbox-filter";
 
 /**
- * One list of conversations. Give it `key={query}` so a new search starts fresh.
+ * One list of conversations. Give it a new `key` for another folder or search, so it starts fresh.
  * Raising `reloads` fetches the newest conversations again.
  */
 export function ThreadList({
+  folder,
   query,
   reloads,
   onReload,
   onClearSearch,
 }: {
+  folder: Folder;
   query: string;
   reloads: number;
   onReload: () => void;
@@ -38,7 +41,9 @@ export function ThreadList({
   const [sortingEnabled, setSortingEnabled] = useState<boolean | null>(null);
   const { sorting, inbox } = useMail();
   const { observe, attempt } = sorting;
-  const active = inbox.active;
+  // sorting, labels and the filter belong to the inbox
+  const inInbox = folder === "inbox";
+  const active = inInbox && inbox.active;
   // true once "Load more" was used: a reload must then keep the older pages
   const extended = useRef(false);
 
@@ -53,7 +58,7 @@ export function ThreadList({
   useEffect(() => {
     // ignore the answer if this list is gone, or React ran the effect again
     let current = true;
-    getThreads(query)
+    getThreads(folder, query)
       .then((page) => {
         if (!current) return;
         const ids = new Set(page.threads.map((thread) => thread.id));
@@ -71,20 +76,20 @@ export function ThreadList({
     return () => {
       current = false;
     };
-  }, [query, reloads, showError]);
+  }, [folder, query, reloads, showError]);
 
   // only the inbox is sorted; search results just show the labels they already have,
   // unless a filter needs them to be sorted
   useEffect(() => {
-    if (sortingEnabled !== null) observe(threads, sortingEnabled, !query || active);
-  }, [threads, sortingEnabled, query, active, attempt, observe]);
+    if (inInbox && sortingEnabled !== null) observe(threads, sortingEnabled, !query || active);
+  }, [inInbox, threads, sortingEnabled, query, active, attempt, observe]);
 
   const loadMore = useCallback(
     async (pageToken: string) => {
       setLoading(true);
       setError(null);
       try {
-        const page = await getThreads(query, pageToken);
+        const page = await getThreads(folder, query, pageToken);
         extended.current = true;
         setSortingEnabled(page.sorting_enabled);
         setThreads((shown) => {
@@ -99,14 +104,14 @@ export function ThreadList({
         setLoading(false);
       }
     },
-    [query, showError],
+    [folder, query, showError],
   );
 
   // the label a row shows: the one that just arrived, unless a newer message made it out of date
   function labelOf(thread: ThreadSummary) {
     const arrived = sorting.labels.get(thread.id);
     const label = arrived?.last_message_id === thread.last_message_id ? arrived : thread.label;
-    return sorting.enabled ? label : null;
+    return inInbox && sorting.enabled ? label : null;
   }
 
   const visible = active ? threads.filter((thread) => matches(labelOf(thread), inbox.filter)) : threads;
@@ -167,8 +172,8 @@ export function ThreadList({
     }
     return (
       <EmptyState
-        icon="search"
-        title="No messages found"
+        icon={query || inInbox ? "search" : "send"}
+        title={query || inInbox ? "No messages found" : "Nothing sent yet"}
         action={
           query && (
             <button type="button" onClick={onClearSearch} className={secondaryButton}>
@@ -178,7 +183,7 @@ export function ThreadList({
           )
         }
       >
-        {query ? `Nothing matches “${query}”.` : "Your inbox is empty."}
+        {query ? `Nothing matches “${query}”.` : inInbox ? "Your inbox is empty." : "Emails you send appear here."}
       </EmptyState>
     );
   }
@@ -241,17 +246,20 @@ export function ThreadList({
         {visible.map((thread) => {
           const selected = thread.id === threadId;
           const shownLabel = labelOf(thread);
-          const waiting = !shownLabel && !query && sorting.pending.has(thread.id);
+          const waiting = inInbox && !shownLabel && !query && sorting.pending.has(thread.id);
+          // a sent row is about who it went to
+          const person = inInbox ? thread.from : (thread.to[0] ?? "");
+          const name = inInbox ? senderName(thread.from) : `To: ${thread.to.join(", ") || "(no recipient)"}`;
           return (
             <li key={thread.id} className={`border-b border-line ${active ? "row-in" : ""}`}>
               <Link
-                href={`/inbox/${thread.id}`}
+                href={`/${folder}/${thread.id}`}
                 aria-current={selected ? "page" : undefined}
                 className={`flex gap-3 px-4 py-3.5 -outline-offset-2 ${
                   selected ? "bg-primary-soft" : "hover:bg-subtle"
                 }`}
               >
-                <Avatar initials={initials(thread.from)} />
+                <Avatar initials={initials(person)} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-2">
                     <span
@@ -259,7 +267,7 @@ export function ThreadList({
                         thread.unread ? "font-semibold" : "font-medium"
                       }`}
                     >
-                      {senderName(thread.from)}
+                      {name}
                       {thread.message_count > 1 && ` (${thread.message_count})`}
                       {thread.unread && <span className="sr-only"> (unread)</span>}
                     </span>

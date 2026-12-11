@@ -3,6 +3,7 @@
 import { createContext, useContext } from "react";
 
 import type { Contact, Tone, User } from "@/lib/api";
+import type { Folder } from "@/lib/folders";
 import type { InboxFilter } from "@/lib/use-inbox-filter";
 import type { Sorting } from "@/lib/use-sorting";
 
@@ -31,6 +32,8 @@ export type SavedEmail = {
 /** What the mail pages get from their shared layout. */
 export type MailContextValue = {
   user: User;
+  /** the mail box whose list is shown */
+  folder: Folder;
   /** loads the newest conversations into the inbox list again */
   refreshInbox: () => void;
   /** unsent replies by conversation id; kept in memory only */

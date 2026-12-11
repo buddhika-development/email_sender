@@ -186,7 +186,7 @@ export function ReplyComposer({
       </div>
 
       <div
-        className={`flex min-h-0 flex-col overflow-hidden bg-surface max-md:flex-1 max-md:overflow-y-auto md:rounded-xl md:border md:shadow-lg md:shadow-black/5 ${
+        className={`relative flex min-h-0 flex-col overflow-hidden bg-surface max-md:flex-1 max-md:overflow-y-auto md:rounded-xl md:border md:shadow-lg md:shadow-black/5 ${
           ai ? "md:border-accent" : "md:border-line"
         }`}
       >
