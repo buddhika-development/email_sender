@@ -73,6 +73,11 @@ def reauth_required_handler(error):
     return _error("Please sign in again.", 401)
 
 
+@gmail_bp.errorhandler(gmail.ThreadNotFound)
+def thread_not_found_handler(error):
+    return _error("This conversation was not found.", 404)
+
+
 @gmail_bp.errorhandler(HttpError)
 def gmail_error_handler(error: HttpError):
     status = error.resp.status
@@ -107,23 +112,28 @@ def list_threads_route():
     user_id = current_user_id()
     page_token = request.args.get('pageToken') or None
     query = request.args.get('q') or None
+    folder = request.args.get('folder') or 'inbox'
+    if folder not in gmail.FOLDERS:
+        return _error("This folder was not found.", 404)
 
     refresh = request.args.get('refresh') == '1'
 
-    data = None if refresh else inbox_cache.get_thread_list(user_id, query, page_token)
+    data = None if refresh else inbox_cache.get_thread_list(user_id, folder, query, page_token)
     if data is None:
-        data = gmail.list_inbox(service, user_id=user_id, page_token=page_token, query=query)
+        data = gmail.list_threads(service, user_id=user_id, folder=folder, page_token=page_token, query=query)
         # only once Gmail has answered, so a failed refresh keeps the old list
         if refresh:
             inbox_cache.clear_thread_lists(user_id)
-        inbox_cache.save_thread_list(user_id, query, page_token, data)
+        inbox_cache.save_thread_list(user_id, folder, query, page_token, data)
 
     # labels are added after the cache, so they are never out of date there
     sorting = db_session.get(User, user_id).ai_sorting_enabled
-    saved = labels.find(user_id, [row["id"] for row in data["threads"]]) if sorting else {}
+    # only the inbox shows labels
+    show = sorting and folder == "inbox"
+    saved = labels.find(user_id, [row["id"] for row in data["threads"]]) if show else {}
     catalog = categories.catalog(user_id)
     data = {**data, "sorting_enabled": sorting, "threads": labels.attach(data["threads"], saved, catalog)}
-    return SUCCESS("Inbox loaded", [data])
+    return SUCCESS("Emails loaded", [data])
 
 
 @gmail_bp.route('/threads/labels', methods=['POST'])

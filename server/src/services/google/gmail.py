@@ -16,20 +16,26 @@ from src.services import recipients
 PAGE_SIZE = 20
 BATCH_SIZE = 10
 CACHE_SIZE = 1000
+# the lists the app shows, and the Gmail label behind each
+FOLDERS = {"inbox": "INBOX", "sent": "SENT"}
+# unsent and deleted messages are not part of a conversation
+HIDDEN_LABELS = {"DRAFT", "TRASH"}
 # how much past mail is searched for a name, and how many addresses are suggested
 CONTACT_SEARCH = 10
 MAX_CONTACTS = 4
-_cache: OrderedDict[tuple[int, str], tuple[str, dict]] = OrderedDict()
+_cache: OrderedDict[tuple[int, str, str], tuple[str, dict | None]] = OrderedDict()
 _cache_lock = Lock()
 
 def build_service(credentials):
     return build("gmail", "v1", credentials=credentials, cache_discovery=False)
 
-def list_inbox(service, user_id: int, page_token: str | None = None, query: str | None = None) -> dict:
-    """One page of inbox conversations, newest first."""
+def list_threads(
+    service, user_id: int, folder: str = "inbox", page_token: str | None = None, query: str | None = None
+) -> dict:
+    """One page of the conversations in a folder, newest first."""
     page = service.users().threads().list(
         userId="me",
-        labelIds=["INBOX"],
+        labelIds=[FOLDERS[folder]],
         maxResults=PAGE_SIZE,
         pageToken=page_token,
         q=query,
@@ -40,16 +46,16 @@ def list_inbox(service, user_id: int, page_token: str | None = None, query: str 
     rows = {}
     with _cache_lock:
         for thread_id, version in versions.items():
-            cached = _cache.get((user_id, thread_id))
+            cached = _cache.get((user_id, folder, thread_id))
             if cached and cached[0] == version:
                 rows[thread_id] = cached[1]
-                _cache.move_to_end((user_id, thread_id))
+                _cache.move_to_end((user_id, folder, thread_id))
 
     def remember(thread_id: str, thread: dict) -> None:
-        rows[thread_id] = _summarise(thread)
+        rows[thread_id] = _summarise(thread, folder)
         with _cache_lock:
-            _cache[(user_id, thread_id)] = (versions[thread_id], rows[thread_id])
-            _cache.move_to_end((user_id, thread_id))
+            _cache[(user_id, folder, thread_id)] = (versions[thread_id], rows[thread_id])
+            _cache.move_to_end((user_id, folder, thread_id))
             while len(_cache) > CACHE_SIZE:
                 _cache.popitem(last=False)
 
@@ -58,11 +64,16 @@ def list_inbox(service, user_id: int, page_token: str | None = None, query: str 
         [thread_id for thread_id in versions if thread_id not in rows],
         remember,
         format="metadata",
-        metadataHeaders=["From", "Subject"],
+        metadataHeaders=["From", "Subject", "To", "Cc", "Bcc"],
     )
 
+    threads = [rows[thread_id] for thread_id in versions if rows.get(thread_id)]
+    # Gmail orders by the newest message, which may be an answer to what was sent
+    if folder == "sent":
+        threads.sort(key=lambda row: row["date"], reverse=True)
+
     return {
-        "threads": [rows[thread_id] for thread_id in versions if thread_id in rows],
+        "threads": threads,
         "next_page_token": page.get("nextPageToken"),
     }
 
@@ -89,15 +100,33 @@ def _fetch_threads(service, ids: list[str], on_thread, skip_missing: bool = Fals
             raise errors[0]
 
 
-def _summarise(thread: dict) -> dict:
-    messages = thread["messages"]
-    first, last = messages[0], messages[-1]
+def _visible(thread: dict) -> list[dict]:
+    return [m for m in thread.get("messages", []) if not HIDDEN_LABELS & set(m.get("labelIds", []))]
+
+
+def _summarise(thread: dict, folder: str) -> dict | None:
+    """A list row, or None if there is nothing to show."""
+    messages = _visible(thread)
+    if not messages:
+        return None
+    last = messages[-1]
+    # a sent row shows what was sent, even when someone has answered since
+    if folder == "sent":
+        sent = [m for m in messages if "SENT" in m.get("labelIds", [])]
+        if not sent:
+            return None
+        shown = sent[-1]
+    else:
+        shown = last
+
+    addressed = [_header(shown, name) for name in ("To", "Cc", "Bcc")]
     return {
         "id": thread["id"],
-        "subject": _header(first, "Subject"),
-        "from": _header(last, "From"),
-        "snippet": html.unescape(last.get("snippet", "")),
-        "date": int(last["internalDate"]),
+        "subject": _header(messages[0], "Subject"),
+        "from": _header(shown, "From"),
+        "to": [name or address for name, address in getaddresses([v for v in addressed if v]) if name or address],
+        "snippet": html.unescape(shown.get("snippet", "")),
+        "date": int(shown["internalDate"]),
         "unread": any("UNREAD" in message.get("labelIds", []) for message in messages),
         "message_count": len(messages),
         "last_message_id": last["id"],
@@ -114,9 +143,9 @@ def get_email_texts(service, ids: list[str]) -> list[dict]:
 
     emails = []
     for thread_id in ids:
-        if thread_id not in threads:
+        messages = _visible(threads.get(thread_id, {}))
+        if not messages:
             continue
-        messages = threads[thread_id]["messages"]
         last = messages[-1]
         bodies: dict[str, list[str]] = {"text/html": [], "text/plain": []}
         _walk(service, last["id"], last["payload"], bodies, [])
@@ -130,10 +159,16 @@ def get_email_texts(service, ids: list[str]) -> list[dict]:
     return emails
 
 
+class ThreadNotFound(Exception):
+    pass
+
+
 def get_thread(service, thread_id: str) -> dict:
-    """A whole conversation, oldest message first."""
+    """A whole conversation, oldest message first. Drafts and deleted messages are left out."""
     thread = service.users().threads().get(userId="me", id=thread_id, format="full").execute()
-    messages = thread["messages"]
+    messages = _visible(thread)
+    if not messages:
+        raise ThreadNotFound()
     return {
         "id": thread["id"],
         "subject": _header(messages[0], "Subject"),
