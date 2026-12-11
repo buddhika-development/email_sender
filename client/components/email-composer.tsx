@@ -18,6 +18,7 @@ import { SendDialog } from "@/components/send-dialog";
 import { Alert, ghostButton, primaryButton } from "@/components/ui";
 import { ListeningPanel, VoiceNotice } from "@/components/voice";
 import { ApiError, sendEmail, streamEmailDraft, type Tone } from "@/lib/api";
+import { folderOf } from "@/lib/folders";
 import { useMail, type Chip, type NamedPerson } from "@/lib/mail-context";
 import { appendText, insertText } from "@/lib/text";
 import { useAiSettings } from "@/lib/use-ai-settings";
@@ -30,7 +31,8 @@ const MAX_INSTRUCTIONS = 2000;
 /** A new email, written by hand or by the AI. Only the confirmed Send sends it. */
 export function EmailComposer() {
   const router = useRouter();
-  const { user, emails } = useMail();
+  const { user, folder, emails } = useMail();
+  const back = folderOf(folder);
   const [saved] = useState(() => emails.get("new"));
   const [to, setTo] = useState<Chip[]>(saved?.to ?? []);
   const [typing, setTyping] = useState(saved?.typing ?? "");
@@ -176,7 +178,7 @@ export function EmailComposer() {
   return (
     <>
       <div className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-3 md:hidden">
-        <Link href="/inbox" aria-label="Back to inbox" className="rounded-lg p-1.5">
+        <Link href={back.href} aria-label={back.back} className="rounded-lg p-1.5">
           <Icon name="back" className="size-5.5" />
         </Link>
         <p className="text-[15px] font-semibold">New email</p>

@@ -13,6 +13,7 @@ the components in `components/` are its own.
 
 - **Sign in** with Google (`/login`). The session is kept in a cookie for 7 days.
 - **Read the inbox** (`/inbox`): a list on the left, the open conversation on the right, search, and "Load more".
+- **Sent** (`/sent`): the emails you sent, with who each one went to. Switch boxes in the left column.
 - **Sort the inbox with AI** (off until switched on in Settings): each conversation gets a category chip
   and an Important chip. Sorting runs in batches of 20 and the chips appear as the answers arrive.
 - **Filter the inbox**: the Filter button opens a menu of ticks (categories, and "Only important emails"),
