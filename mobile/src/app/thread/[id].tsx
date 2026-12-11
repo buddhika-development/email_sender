@@ -12,12 +12,12 @@ import { ApiError, getThread, type Message, type Thread } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 
 export default function ThreadScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, folder } = useLocalSearchParams<{ id: string; folder?: string }>();
   // the key gives every conversation its own state, so a draft never follows to another one
-  return <Conversation key={id} threadId={id} />;
+  return <Conversation key={id} threadId={id} fromSent={folder === 'sent'} />;
 }
 
-function Conversation({ threadId }: { threadId: string }) {
+function Conversation({ threadId, fromSent }: { threadId: string; fromSent: boolean }) {
   const theme = useTheme();
   const { user } = useAuth();
   const [thread, setThread] = useState<Thread | null>(null);
@@ -86,7 +86,7 @@ function Conversation({ threadId }: { threadId: string }) {
   return (
     <SafeAreaView style={[styles.flex, { backgroundColor: theme.surface }]}>
       <View style={[styles.nav, { borderBottomColor: theme.border }]}>
-        <IconButton icon="back" label="Back to inbox" onPress={() => router.back()} />
+        <IconButton icon="back" label={fromSent ? 'Back to Sent' : 'Back to inbox'} onPress={() => router.back()} />
         <AppText variant="navTitle" numberOfLines={1} style={styles.flex}>
           {subject}
         </AppText>
@@ -118,7 +118,7 @@ function Conversation({ threadId }: { threadId: string }) {
                 {sent && <Alert kind="success">Reply sent.</Alert>}
               </View>
             )}
-            <KeyInfoPanel threadId={thread.id} lastMessageId={target?.id ?? ''} />
+            {!fromSent && <KeyInfoPanel threadId={thread.id} lastMessageId={target?.id ?? ''} />}
             <ClosedMessages messages={messages.slice(0, openIndex)} userEmail={user.email} onOpen={setChosen} />
             <OpenMessage key={open.id} message={open} userEmail={user.email} />
             <ClosedMessages messages={messages.slice(openIndex + 1)} userEmail={user.email} onOpen={setChosen} />

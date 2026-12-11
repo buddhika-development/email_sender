@@ -1,6 +1,7 @@
 import { fetch as streamingFetch } from 'expo/fetch';
 
 import { API_URL } from '@/lib/config';
+import type { Folder } from '@/lib/folders';
 
 export type User = {
   email: string;
@@ -23,6 +24,8 @@ export type ThreadSummary = {
   id: string;
   subject: string;
   from: string;
+  /** who it was addressed to; the Sent list shows these */
+  to: string[];
   snippet: string;
   date: number;
   unread: boolean;
@@ -130,8 +133,9 @@ export const exchangeCode = (code: string, codeVerifier: string) =>
   request<{ token: string; user: User }>('/api/auth/mobile/token', { code, code_verifier: codeVerifier });
 
 /** `refresh` makes the server skip its cached list and ask Gmail. */
-export function getThreads(query: string, pageToken?: string, refresh?: boolean): Promise<ThreadPage> {
+export function getThreads(folder: Folder, query: string, pageToken?: string, refresh?: boolean): Promise<ThreadPage> {
   const params = [
+    `folder=${folder}`,
     query && `q=${encodeURIComponent(query)}`,
     pageToken && `pageToken=${encodeURIComponent(pageToken)}`,
     refresh && 'refresh=1',

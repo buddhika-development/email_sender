@@ -1,26 +1,32 @@
 import { useCallback, useRef, useState } from 'react';
 
 import { ApiError, getThreads, type ThreadSummary } from '@/lib/api';
+import type { Folder } from '@/lib/folders';
 
-/** The conversations of the inbox or of one search, loaded page by page. */
-export function useThreads(query: string) {
+const NONE: ThreadSummary[] = [];
+
+/** The conversations of one folder or of one search in it, loaded page by page. */
+export function useThreads(folder: Folder, query: string) {
+  const key = `${folder} ${query}`;
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [nextPage, setNextPage] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // the search the shown conversations belong to, and whether the server may sort them
-  const [source, setSource] = useState<{ query: string; sortingEnabled: boolean } | null>(null);
-  // answers for an older search must not replace the newer one
-  const shownQuery = useRef(query);
+  // the list the shown conversations belong to, and whether the server may sort them
+  const [source, setSource] = useState<{ key: string; sortingEnabled: boolean } | null>(null);
+  const [listKey, setListKey] = useState(key);
+  // answers for an older list must not replace the newer one
+  const shownKey = useRef(key);
   // true once older pages were loaded: a reload must then keep them
   const extended = useRef(false);
   const busyMore = useRef(false);
 
   const load = useCallback(async (force?: boolean) => {
-    if (shownQuery.current !== query) {
-      shownQuery.current = query;
+    if (shownKey.current !== key) {
+      shownKey.current = key;
+      setListKey(key);
       extended.current = false;
       setThreads([]);
       setNextPage(null);
@@ -28,21 +34,21 @@ export function useThreads(query: string) {
       setLoading(true);
     }
     try {
-      const page = await getThreads(query, undefined, force);
-      if (shownQuery.current !== query) return;
+      const page = await getThreads(folder, query, undefined, force);
+      if (shownKey.current !== key) return;
       const ids = new Set(page.threads.map((thread) => thread.id));
       setThreads((shown) =>
         extended.current ? [...page.threads, ...shown.filter((thread) => !ids.has(thread.id))] : page.threads,
       );
       if (!extended.current) setNextPage(page.next_page_token);
-      setSource({ query, sortingEnabled: page.sorting_enabled });
+      setSource({ key, sortingEnabled: page.sorting_enabled });
       setError(null);
     } catch (cause) {
-      if (shownQuery.current === query) setError(messageOf(cause));
+      if (shownKey.current === key) setError(messageOf(cause));
     } finally {
-      if (shownQuery.current === query) setLoading(false);
+      if (shownKey.current === key) setLoading(false);
     }
-  }, [query]);
+  }, [folder, query, key]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -62,10 +68,10 @@ export function useThreads(query: string) {
     setLoadingMore(true);
     setError(null);
     try {
-      const page = await getThreads(query, nextPage);
-      if (shownQuery.current !== query) return;
+      const page = await getThreads(folder, query, nextPage);
+      if (shownKey.current !== key) return;
       extended.current = true;
-      setSource({ query, sortingEnabled: page.sorting_enabled });
+      setSource({ key, sortingEnabled: page.sorting_enabled });
       setThreads((shown) => {
         // new mail can shift the pages, so skip conversations already listed
         const ids = new Set(shown.map((thread) => thread.id));
@@ -73,24 +79,25 @@ export function useThreads(query: string) {
       });
       setNextPage(page.next_page_token);
     } catch (cause) {
-      if (shownQuery.current === query) setError(messageOf(cause));
+      if (shownKey.current === key) setError(messageOf(cause));
     } finally {
       busyMore.current = false;
       setLoadingMore(false);
     }
-  }, [query, nextPage]);
+  }, [folder, query, key, nextPage]);
 
-  // just after the search changes, the old results are still in the list
-  const sortingEnabled = source?.query === query ? source.sortingEnabled : null;
+  // just after the folder or search changes, the old results must not be shown
+  const stale = listKey !== key;
+  const sortingEnabled = source?.key === key ? source.sortingEnabled : null;
 
   return {
-    threads,
+    threads: stale ? NONE : threads,
     sortingEnabled,
-    nextPage,
-    loading,
+    nextPage: stale ? null : nextPage,
+    loading: stale || loading,
     refreshing,
     loadingMore,
-    error,
+    error: stale ? null : error,
     load,
     refresh,
     retry,
