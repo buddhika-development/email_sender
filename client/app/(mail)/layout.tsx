@@ -5,6 +5,7 @@ import { useParams, usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { FilterChips, FilterMenu } from "@/components/filter-menu";
+import { FolderDrawer } from "@/components/folder-drawer";
 import { FolderNav } from "@/components/folder-nav";
 import { Icon } from "@/components/icon";
 import { ThreadList, ThreadListSkeleton } from "@/components/thread-list";
@@ -119,17 +120,7 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
           </div>
         )}
         <div className="flex min-h-0 flex-1">
-          <div
-            className={`w-50 shrink-0 flex-col gap-3 border-r border-line bg-surface px-3 py-3.5 ${settings ? "hidden" : "hidden lg:flex"}`}
-          >
-            <Link href="/compose" className={primaryButton}>
-              <Icon name="pencil" />
-              New email
-            </Link>
-            <nav aria-label="Folders">
-              <FolderNav current={folder} />
-            </nav>
-          </div>
+          <FolderDrawer current={folder} className={settings ? "hidden" : "hidden md:flex"} />
           <nav
             aria-label="Conversations"
             // hidden, not removed, on the settings page, so the list is not loaded again.
@@ -147,12 +138,12 @@ export default function MailLayout({ children }: { children: React.ReactNode }) 
                 </span>
               )}
               {inInbox && inbox.sortingEnabled && inbox.options.length > 0 && <FilterMenu inbox={inbox} />}
-              <Link href="/compose" className={`${primaryButton} lg:hidden`}>
+              <Link href="/compose" className={`${primaryButton} md:hidden`}>
                 <Icon name="pencil" />
                 New email
               </Link>
             </div>
-            <nav aria-label="Folders" className="border-b border-line px-3 py-2 lg:hidden">
+            <nav aria-label="Folders" className="border-b border-line px-3 py-2 md:hidden">
               <FolderNav current={folder} row />
             </nav>
             {inInbox && <FilterChips inbox={inbox} />}
